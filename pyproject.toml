@@ -1,0 +1,70 @@
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[project]
+name = "agentic-sre"
+version = "0.1.0"
+description = "Agentic SRE – autonomous Kubernetes investigation and controlled remediation platform"
+readme = "README.md"
+requires-python = ">=3.12,<3.16"
+dependencies = [
+    "fastapi>=0.115,<1.0",
+    "pydantic>=2.14,<3.0",
+    "pydantic-settings>=2.7,<3.0",
+    "starlette>=1.11,<2.0",
+    "structlog>=25.1,<27.0",
+    "uvicorn[standard]>=0.34,<1.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.2,<3.0.0",
+    "mypy>=1.14,<3.0",
+    "pre-commit>=4.0,<5.0",
+    "pytest>=8.3,<10.0",
+    "pytest-cov>=6.0,<8.0",
+    "ruff>=0.9,<1.0",
+]
+
+[tool.poetry]
+packages = [{ include = "agentic_sre", from = "src" }]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "C4", "SIM", "S", "RUF", "PT"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["agentic_sre"]
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config --cov=agentic_sre.api --cov=agentic_sre.core --cov-report=term-missing --cov-fail-under=90"
+
+[tool.coverage.run]
+branch = true
+source = ["agentic_sre.api", "agentic_sre.core"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]

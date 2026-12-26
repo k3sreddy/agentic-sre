@@ -1,0 +1,39 @@
+name: agentic-sre
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agentic-sre-api:local
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      AGENTIC_SRE_API_HOST: 0.0.0.0
+      AGENTIC_SRE_API_PORT: "8000"
+    ports:
+      - "127.0.0.1:${AGENTIC_SRE_HOST_PORT:-8000}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
