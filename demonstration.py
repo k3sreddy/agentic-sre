@@ -1097,7 +1097,43 @@ def scenario_failed_recovery_verification() -> ScenarioResult:
             "execute restart on unhealthy workload",
         ).json()
         expect(execution["execution"]["status"] == "succeeded", "restart patch accepted")
-        time.sleep(3)
+        # Wait until the restarted crash-demo pod actually exhibits its failure
+        # (first container restart, lost readiness, failed/pending phase, or no
+        # active pod). A fixed sleep can race the fresh pod's brief pre-crash
+        # window, where it reports Running/Ready before `exit 1` executes, which
+        # would make verification legitimately report "recovered".
+        deadline = time.monotonic() + 20.0
+        failure_seen = False
+        while time.monotonic() < deadline:
+            pods = gateway.list_pods(NAMESPACE, f"app={UNHEALTHY_WORKLOAD}")
+            active = [
+                pod for pod in pods if not (pod.get("metadata") or {}).get("deletionTimestamp")
+            ]
+            if not active:
+                failure_seen = True
+                break
+            for pod in active:
+                status = pod.get("status") or {}
+                container_statuses = status.get("containerStatuses") or [{}]
+                restarts = int(container_statuses[0].get("restartCount", 0) or 0)
+                ready = any(
+                    condition.get("type") == "Ready" and condition.get("status") == "True"
+                    for condition in status.get("conditions") or []
+                )
+                if (
+                    restarts > 0
+                    or not ready
+                    or status.get("phase") in {"Failed", "Pending", "Unknown"}
+                ):
+                    failure_seen = True
+                    break
+            if failure_seen:
+                break
+            time.sleep(0.2)
+        expect(
+            failure_seen,
+            "crash-demo failure (restart/lost readiness) not observed within 20s",
+        )
         verification = expect_status(
             client.post(
                 f"/api/v1/incidents/{prepared['incident_id']}/verify-recovery",

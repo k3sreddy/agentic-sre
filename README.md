@@ -7,11 +7,13 @@ covers the full local lifecycle:
 **Alert → Incident → Evidence → AI Investigation → Policy → Approval → Allowlisted Kubernetes
 Execution → Independent Recovery Verification → Audit Report**
 
-> **Current status:** Stages 4–9 are implemented and validated locally (Docker Compose, isolated
-> kind cluster `agentic-sre`, synthetic workloads and deterministic failure injection). Final
-> evidence, limitations and the acceptance verdict are tracked in
-> [`docs/FINAL_HANDOVER.md`](docs/FINAL_HANDOVER.md), [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md)
-> and [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md). No production infrastructure is used.
+> **Current status:** Stages 1–9 are implemented and independently audited (2026-12-28):
+> 259 tests passing at 92.69% coverage, 13/13 kind E2E demonstration scenarios, clean
+> ruff/mypy/semgrep/gitleaks/trivy gates, and a five-role independent review with zero
+> BLOCKERs. Evidence, limitations and the acceptance verdict are tracked in
+> [`docs/COMPLETION_AUDIT_REPORT.md`](docs/COMPLETION_AUDIT_REPORT.md),
+> [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) and
+> [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md). No production infrastructure is used.
 
 ## Implemented capabilities
 
@@ -196,7 +198,20 @@ docs/             architecture, security, deployment, demo/E2E, review and accep
 
 ## Documentation
 
-- [Final handover](docs/FINAL_HANDOVER.md)
+**Start here (knowledge transfer, 2026-12-28):**
+
+- [Live demonstration walkthrough](docs/DEMO_WALKTHROUGH.md) — step-by-step commands with actual outputs
+- [Architecture deep dive](docs/ARCHITECTURE_DEEP_DIVE.md) — components, data flow, Mermaid diagrams
+- [Operator runbook](docs/OPERATOR_RUNBOOK.md) — install, startup, health checks, daily operations
+- [API reference](docs/API_REFERENCE.md) — every implemented endpoint with examples
+- [Codebase guide](docs/CODEBASE_GUIDE.md) — modules, classes, tests, how to navigate
+- [Security and governance guide](docs/SECURITY_AND_GOVERNANCE_GUIDE.md) — agent permissions, LLM trust boundaries, RBAC, audit
+- [Troubleshooting](docs/TROUBLESHOOTING.md) — errors, diagnostics, root causes, fixes
+- [Staff engineer demo script](docs/STAFF_ENGINEER_DEMO_SCRIPT.md) — 20–30 minute interview presentation
+
+**Project records:**
+
+- [Completion audit report](docs/COMPLETION_AUDIT_REPORT.md)
 - [Project status](docs/PROJECT_STATUS.md)
 - [Test results](docs/TEST_RESULTS.md)
 - [Phase acceptance record](docs/PHASE_ACCEPTANCE.md)

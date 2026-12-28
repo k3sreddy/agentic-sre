@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-28T03:52:54.687293+00:00",
+  "generated_at": "2026-12-28T08:24:13.462633+00:00",
   "context": "kind-agentic-sre",
   "namespace": "agentic-sre-demo",
   "summary": {
@@ -22,23 +22,23 @@
         "investigation_success": true,
         "investigation_provider": "fake",
         "policy_outcome": "requires_approval",
-        "plan_id": "plan-0d79705d791b",
+        "plan_id": "plan-5be49676a383",
         "plan_action": "restart_deployment",
-        "plan_hash": "58a6fab2e4e5ed4b729f640f06935798281720a9c4df82f5a4fbfe0ff2045ce0",
-        "approval_id": "apr-5ac6e1b3ad17",
-        "execution_id": "exec-e4cd79148687",
+        "plan_hash": "ec9be7ddac8716af7d7f0e1648035fca82440b06b178d4c953507eff3b7c6385",
+        "approval_id": "apr-4adc631c2e19",
+        "execution_id": "exec-e3e8b03a4650",
         "execution_status": "succeeded",
         "attempt_count": 1,
         "rollout_snapshot": {
           "desired": 1,
-          "generation": 29,
-          "observedGeneration": 29,
+          "generation": 33,
+          "observedGeneration": 33,
           "updatedReplicas": 1,
           "availableReplicas": 1,
           "readyReplicas": 1,
           "readyPods": 1
         },
-        "verification_id": "ver-4c0f5ce0f43d",
+        "verification_id": "ver-a02c1e5a1993",
         "verification_status": "recovered",
         "checks": {
           "deployment_rollout": "recovered",
@@ -62,7 +62,7 @@
           "recovery_verifications": 1,
           "audit_events": 10
         },
-        "duration_seconds": 2.79
+        "duration_seconds": 2.81
       },
       "error": null
     },
@@ -77,7 +77,7 @@
         "policy_outcome": "requires_approval",
         "plan_created": true,
         "audit_valid": true,
-        "duration_seconds": 0.09
+        "duration_seconds": 0.11
       },
       "error": null
     },
@@ -98,7 +98,7 @@
           "hypothesis_retained": true,
           "policy_outcome": "requires_approval"
         },
-        "duration_seconds": 0.11
+        "duration_seconds": 0.1
       },
       "error": null
     },
@@ -126,7 +126,7 @@
         "plan_created": false,
         "incident_status": "escalated",
         "audit_valid": true,
-        "duration_seconds": 0.06
+        "duration_seconds": 0.07
       },
       "error": null
     },
@@ -151,7 +151,7 @@
         "error_code": "approval_expired",
         "http_status": 409,
         "execution_persisted": 0,
-        "duration_seconds": 0.08
+        "duration_seconds": 0.07
       },
       "error": null
     },
@@ -177,7 +177,7 @@
         "replay_code": "approval_already_used",
         "duplicate_key_code": "duplicate_execution",
         "persisted_executions": 1,
-        "duration_seconds": 0.13
+        "duration_seconds": 0.12
       },
       "error": null
     },
@@ -205,9 +205,9 @@
       "details": {
         "execution_status": "timeout",
         "execution_error": "execution timeout exceeded",
-        "duration_ms": 204.39,
+        "duration_ms": 205.26,
         "audit_valid": true,
-        "duration_seconds": 0.29
+        "duration_seconds": 0.3
       },
       "error": null
     },
@@ -216,7 +216,7 @@
       "kind": "negative",
       "passed": true,
       "details": {
-        "verification_id": "ver-f54d3d275324",
+        "verification_id": "ver-dfbb3947cbf2",
         "overall_status": "not_recovered",
         "checks": {
           "deployment_rollout": "not_recovered",
@@ -227,7 +227,7 @@
         },
         "incident_status": "not_recovered",
         "execution_status": "succeeded",
-        "duration_seconds": 3.21
+        "duration_seconds": 0.28
       },
       "error": null
     },
