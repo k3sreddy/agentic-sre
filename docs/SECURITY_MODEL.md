@@ -2,10 +2,13 @@
 
 ## Status
 
-Phase 1 contains the API foundation only. It holds **no Kubernetes credentials, database
-credentials, approval authority or remediation capability**. Security controls for future phases
-are specified here as requirements and marked planned. This document is not a claim of production
-security certification.
+The project foundation plus Stages 1–9 are implemented in the tree and were verified by the
+independent completion audit of 2026-12-28; this document was reconciled against that tree on
+2026-12-28 (closing security finding M-2). Controls that do not exist yet are specified below as
+requirements and marked planned. This document is not a claim of production security certification.
+
+> Historical (Phase 1, superseded 2026-12-28): "Phase 1 contains the API foundation only. It holds
+> **no Kubernetes credentials, database credentials, approval authority or remediation capability**."
 
 ## Security objectives
 
@@ -31,20 +34,26 @@ security certification.
 | Supply chain | Build or dependency compromise reaches runtime | Lock file, pinned images, SAST, secret scan, dependency scan, SBOM, image scan, signing where supported |
 | Platform telemetry | Used to detect incidents and validate recovery | Scoped clients, timeout bounds, explicit missing-data behavior, no fabricated data |
 
-## Implemented controls — Phase 1
+## Implemented controls
 
 | Control | Implementation | Verification |
 |---|---|---|
 | Safe network default | API binds to `127.0.0.1` unless explicitly overridden; Compose publishes only on loopback | Settings default test; Compose config review |
-| No credentials in code or config | No credentials or secrets in Phase 1 settings; `.env` is ignored; `.env.example` is non-secret | Repository review and secret scan |
+| No credentials in code or config | No credentials or secrets in default settings; `.env` is ignored; `.env.example` is non-secret | Repository review and secret scan |
 | Production docs disablement | `/docs`, `/redoc`, `/openapi.json` are not registered when `environment=production` | API test |
+| Bearer-token RBAC | Local identity provider maps tokens to `viewer`/`operator`/`approver`/`admin`; token comparison uses `hmac.compare_digest`; production without explicit tokens fails closed with 503 (`src/agentic_sre/api/auth.py`, `core/security.py`) | `tests/api/test_auth.py`, `tests/unit/test_security.py` |
 | Untrusted request metadata | `X-Request-ID` is accepted only with restricted `[A-Za-z0-9._-]{1,128}` format, otherwise regenerated | Security tests |
 | Safe error responses | Unhandled exceptions return generic `internal_error` with request ID; exception detail is logged server-side only | Security test |
 | Structured logging minimization | Request logs contain method, path, status and duration; no headers, cookies or bodies | Code review and tests |
 | Immutable settings | `Settings` is frozen; environment and log level use strict literals after normalization | Unit tests |
+| Single-use approvals | Approvals bind to the plan hash, expire, forbid self-approval, and are claimed atomically (`consumed_at` rowcount check) before any mutation (`src/agentic_sre/workflow/service.py`) | `tests/api/test_workflow_api.py`, `tests/api/test_regressions.py` |
+| Tamper-evident audit | SHA256 hash chain over canonical JSON; PostgreSQL advisory lock serializes appends; migration `0002` adds an append-only trigger (`src/agentic_sre/audit.py`, `persistence/migrate.py`) | `tests/unit/test_audit.py`, API chain-verify test |
+| Prompt-injection and secret redaction | Evidence is delimited, neutralized and redacted before prompting; free-text and structure redaction; compound-key (M-1) gap found and fixed 2026-12-28 (`src/agentic_sre/core/redaction.py`, `llm/investigation.py`) | `tests/unit/test_redaction.py` (13 M-1 cases), `tests/unit/test_llm.py` |
+| Executor fail-closed checks | Action allowlist, namespace allowlist, DNS-label validation and target-UID drift check immediately before mutation (`src/agentic_sre/execution/executor.py`) | `tests/execution/test_executor.py` |
+| Namespaced Kubernetes RBAC | Executor Role is namespaced; `patch` restricted by `resourceNames` to `web`/`crash-demo`; no Secret read, no create/delete; executor ServiceAccount does not automount a token (`infrastructure/kubernetes/base/rbac.yaml`) | `tests/integration/test_manifests.py` (least-privilege RBAC test) |
 | Container hardening | Multi-stage image, UID/GID 10001, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, no host mounts | Docker inspection |
-| Resource bounds | Compose API limit: 0.5 CPU, 256 MB memory | Compose config |
-| No Kubernetes access | Phase 1 container has no service account token, kubeconfig mount or Kubernetes client | Architecture and code review |
+| Resource bounds | Compose API limit: 0.5 CPU, 384M memory | Compose config |
+| No cluster credentials locally | The Compose container has no service account token or kubeconfig mount; the kind pod mounts only a namespaced ServiceAccount token bound to the executor Role above | Architecture and code review |
 
 ## Planned controls by phase
 
@@ -153,21 +162,63 @@ security certification.
 | Telemetry outage | Prometheus down and incident marked resolved | Fresh-evidence requirement, `inconclusive`, deadline escalation | 8 |
 | Redis loss/manipulation | Cache flushed or rate-limit counter reset | PostgreSQL authoritative constraints, approvals and durable limits | 2, 7 |
 
-## Known Phase 1 gaps and limitations
+## Known gaps, limitations and accepted risks
+
+### Gaps and weaknesses (open as of 2026-12-28)
 
 - No authentication on `/health/live` or `/health/ready`; they expose only static service/version
-  information and no dependency details. `/docs` is disabled in production, but other endpoints do
-  not exist yet.
-- Health responses include the software version. If version disclosure is a concern for an exposed
-  deployment, put the API behind an authenticated ingress or restrict probe access.
-- Structured logs include exception tracebacks at error level. Future handlers must ensure caught
-  exceptions and log fields do not contain secrets; redaction and review are required as integrations
-  are added.
-- The container image is not scanned, signed or published in Phase 1. No SBOM exists yet.
-- No Kubernetes NetworkPolicy, OIDC, RBAC, database or AI controls exist yet because the associated
-  components do not exist.
-- No TLS termination is provided by the API process; production deployment must terminate TLS at an
-  authenticated ingress or service mesh.
+  information and no dependency details. Health responses include the software version; if version
+  disclosure is a concern for an exposed deployment, put the API behind an authenticated ingress or
+  restrict probe access. `/docs` and `/openapi.json` are disabled when `environment=production`.
+- No authentication rate limiting or lockout (L-1); brute-force resistance rests on token entropy
+  alone. Pre-production requirement — OIDC and short-lived tokens remain planned.
+- Structured logs include exception tracebacks at error level; traceback text is rendered after the
+  redaction processor, so caught-exception fields require review as integrations are added.
+- No Kubernetes NetworkPolicy manifests (deferred; kind's default CNI would not enforce them).
+- No in-process TLS termination; production must terminate TLS at an authenticated ingress or
+  service mesh.
+- **SQLite-in-kind audit limitation (L-4):** the append-only trigger (`persistence/migrate.py`
+  migration `0002`) and the advisory lock (`audit.py`) are PostgreSQL-only. On SQLite a holder of
+  database write access can rewrite the whole hash chain undetectably without an external anchor.
+  Production must use PostgreSQL plus an off-host chain anchor.
+- **CI scope gaps (L-8):** the pipeline gates on `trivy image` only (no `trivy fs`/`trivy config`
+  stage), SAST covers `src/` only so `demonstration.py` and `scripts/` are unscanned, `gitleaks
+  --no-git` skips repository history, and the Jenkins shared library is pinned to the mutable
+  `@main` ref. The image is not signed or published and no SBOM is generated in CI (SBOM artifacts
+  are archived allow-empty). Pre-production requirements.
+- Audit events do not carry the request/correlation ID (correlation IDs exist only in request logs
+  and API responses).
+- No stuck-`running` execution reaper (W1): a crash after the approval claim leaves an execution
+  row `running` until manually reconciled.
+- Approval decision writes are not atomic (W2): the `pending` status check and the update commit in
+  one transaction without a conditional-update rowcount guard.
+
+### Accepted residual risks (local/disposable scope, 2026-12-28)
+
+- **Development tokens on a non-loopback listener.** kind and Compose set
+  `AGENTIC_SRE_ALLOW_DEV_TOKENS_ON_NON_LOOPBACK=true` so the documented local dev tokens work on an
+  in-cluster `0.0.0.0` listener. Explicit opt-in only: production refuses dev tokens outright, the
+  Compose port is loopback-published and the kind Service is ClusterIP. Acceptable for disposable
+  local clusters; must be re-decisioned before any shared or staging deployment.
+- **Untrusted evidence and alert labels as prompt input.** Alert labels and cluster evidence are
+  attacker-influencable text sent to the LLM. Accepted because authorization never depends on the
+  model: evidence is delimited, neutralized and redacted; output is schema-validated with
+  citation-subset enforcement; the policy engine is deterministic default-deny; RBAC gates every
+  route; and a human approval bound to the plan hash gates every mutation.
+
+### Redaction (M-1) — fixed 2026-12-28; LOW residuals remain
+
+The 2026-12-28 audit found that free-text redaction missed compound keys (`accessToken`,
+`auth_token`). Fixed the same day in `core/redaction.py` with 13 regression test cases in
+`tests/unit/test_redaction.py`; structure-level `is_sensitive_key` already covered such keys.
+Residuals accepted at LOW by the security re-review:
+
+- **R1:** sensitive-word-first dotted keys (`token.auth=…`) are not text-redacted (dict keys are).
+- **R2:** pre-existing `_replace_match` heuristic — for `:`-separated values containing `=`, only
+  the prefix before the first `=` is redacted, and words after a value's first space survive.
+- **R3:** a quoted key with an unquoted value (`"password": x`) matches neither pattern.
+- **R5 (fail-safe over-redaction):** plural/suffixed operational values are redacted
+  (`secrets: 3`, `secretName: …`), consistent with the substring-based structure policy.
 
 ## Security review checkpoints
 
