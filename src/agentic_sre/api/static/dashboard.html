@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agentic SRE Dashboard</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; }
+    header { padding: 1rem 1.5rem; background: #1e293b; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+    header h1 { font-size: 1.1rem; margin: 0; }
+    input, button { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: .45rem .6rem; }
+    button { cursor: pointer; background: #2563eb; border-color: #2563eb; }
+    main { padding: 1.5rem; display: grid; gap: 1.25rem; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; }
+    .card { background: #1e293b; border-radius: 10px; padding: .9rem; }
+    .card .value { font-size: 1.6rem; font-weight: 600; }
+    .card .label { color: #94a3b8; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #334155; vertical-align: top; }
+    th { color: #94a3b8; font-weight: 600; }
+    .status { display: inline-block; padding: .15rem .45rem; border-radius: 999px; background: #334155; font-size: .75rem; }
+    .error { color: #f87171; }
+    .muted { color: #94a3b8; font-size: .8rem; }
+    #detail { background: #1e293b; border-radius: 10px; padding: 1rem; white-space: pre-wrap; font-size: .8rem; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Agentic SRE Dashboard</h1>
+    <input id="token" type="password" placeholder="Bearer token (stored in sessionStorage)" size="34" />
+    <button id="connect">Connect</button>
+    <button id="refresh">Refresh</button>
+    <span id="status" class="muted"></span>
+  </header>
+  <main>
+    <section class="cards" id="cards"></section>
+    <section>
+      <h2>Recent incidents</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Scenario</th><th>Status</th><th>Policy</th><th>Approval</th><th>Execution</th><th>Recovery</th></tr></thead>
+        <tbody id="incidents"></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Incident lifecycle detail</h2>
+      <div id="detail" class="muted">Select an incident row to inspect persisted evidence, investigation, policy, approval, execution and recovery verification.</div>
+    </section>
+  </main>
+  <script>
+    const tokenInput = document.getElementById('token');
+    const statusEl = document.getElementById('status');
+    tokenInput.value = sessionStorage.getItem('agentic_sre_token') || '';
+    async function api(path) {
+      const token = tokenInput.value.trim();
+      if (!token) throw new Error('Enter a bearer token');
+      const response = await fetch(path, { headers: { Authorization: 'Bearer ' + token } });
+      if (!response.ok) throw new Error(path + ' -> HTTP ' + response.status);
+      return response.json();
+    }
+    function cell(row, value) {
+      const td = document.createElement('td');
+      td.textContent = value === null || value === undefined ? '—' : String(value);
+      row.appendChild(td);
+    }
+    function renderCards(totals) {
+      const cards = document.getElementById('cards');
+      cards.innerHTML = '';
+      Object.entries(totals).forEach(([key, value]) => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        div.innerHTML = '<div class="value"></div><div class="label"></div>';
+        div.querySelector('.value').textContent = String(value);
+        div.querySelector('.label').textContent = key.replaceAll('_', ' ');
+        cards.appendChild(div);
+      });
+    }
+    function renderIncidents(items) {
+      const body = document.getElementById('incidents');
+      body.innerHTML = '';
+      items.forEach((incident) => {
+        const row = document.createElement('tr');
+        row.style.cursor = 'pointer';
+        cell(row, '#' + incident.id);
+        cell(row, incident.scenario);
+        cell(row, incident.status);
+        cell(row, incident.policy_decision ? incident.policy_decision.outcome : '—');
+        cell(row, incident.approval ? incident.approval.status : '—');
+        cell(row, incident.execution ? incident.execution.status : '—');
+        cell(row, incident.recovery_verification ? incident.recovery_verification.overall_status : '—');
+        row.addEventListener('click', async () => {
+          try {
+            const detail = await api('/api/v1/dashboard/incidents/' + incident.id);
+            document.getElementById('detail').textContent = JSON.stringify(detail, null, 2);
+          } catch (error) { document.getElementById('detail').textContent = String(error); }
+        });
+        body.appendChild(row);
+      });
+    }
+    async function refresh() {
+      statusEl.textContent = 'Loading…';
+      statusEl.className = 'muted';
+      try {
+        const data = await api('/api/v1/dashboard/overview');
+        renderCards(data.totals);
+        renderIncidents(data.recent_incidents);
+        const chain = data.audit_chain;
+        statusEl.textContent = 'Loaded · audit chain ' + (chain.valid ? 'valid' : 'INVALID') + ' (' + chain.event_count + ' events)';
+      } catch (error) {
+        statusEl.textContent = 'Error: ' + error.message;
+        statusEl.className = 'error';
+      }
+    }
+    document.getElementById('connect').addEventListener('click', () => {
+      sessionStorage.setItem('agentic_sre_token', tokenInput.value.trim());
+      refresh();
+    });
+    document.getElementById('refresh').addEventListener('click', refresh);
+    if (tokenInput.value) refresh();
+  </script>
+</body>
+</html>

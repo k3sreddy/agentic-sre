@@ -1,5 +1,11 @@
 # Phase 1 Acceptance
 
+> **SUPERSEDED 2026-12-28.** This record (2026-12-26) captured a NOT ACCEPTED decision based on an
+> empty git repository. The independent completion audit of 2026-12-28 verified all acceptance
+> criteria against the shipped tree (13/13 demo scenarios, 246/246 tests at 92.63% coverage, five
+> independent reviews accepted with findings). Current status lives in
+> [PROJECT_STATUS.md](PROJECT_STATUS.md); this record is retained unchanged for history.
+
 **Decision:** `NOT ACCEPTED` — reproducibility blocker (empty git repository)  
 **Date:** 2026-12-26  
 **Decision by:** Lead Orchestrator

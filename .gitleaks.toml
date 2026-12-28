@@ -1,0 +1,14 @@
+title = "agentic-sre local secret scanning"
+description = "Allowlisted synthetic test fixtures and documented local-only tokens"
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test fixtures and documented local-only tokens"
+paths = [
+  '''tests/''',
+]
+regexes = [
+  '''local-dev-(viewer|operator|approver|admin)-token''',
+  '''agentic_sre_local_dev''',
+]

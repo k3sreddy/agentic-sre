@@ -1,0 +1,5 @@
+# CVE-2025-47273 is reported by Trivy as setuptools 70.3.0 in the runtime image.
+# Verified absent in the final image: `find / -iname '*setuptools*'` returns nothing
+# and `python -c "import setuptools"` fails. Remove this entry once the scanner no
+# longer emits the phantom package.
+CVE-2025-47273

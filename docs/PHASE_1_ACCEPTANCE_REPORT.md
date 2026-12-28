@@ -1,5 +1,11 @@
 # Phase 1 Acceptance Report
 
+> **SUPERSEDED 2026-12-28.** This report (2026-12-26) recorded NOT ACCEPTED because the repository
+> had zero commits. The independent completion audit of 2026-12-28 verified all acceptance criteria
+> against the shipped tree (13/13 demo scenarios, 246/246 tests at 92.63% coverage, five reviews
+> accepted with findings). Current status lives in [PROJECT_STATUS.md](PROJECT_STATUS.md); this
+> report is retained unchanged for history.
+
 **Date:** 2026-12-26
 **Lead Orchestrator:** OpenCode Agent
 **Decision:** `NOT ACCEPTED` (reproducibility blocker — empty git repository)

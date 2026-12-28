@@ -1,0 +1,65 @@
+# Least-privilege RBAC for the Agentic SRE API/executor.
+# The executor may only read workload state and patch Deployments in the
+# allowlisted demo namespace. It cannot create/delete resources, read Secrets,
+# or touch cluster-scoped resources.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentic-sre-executor
+  namespace: agentic-sre-demo
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentic-sre-executor
+  namespace: agentic-sre-demo
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["web", "crash-demo"]
+    verbs: ["patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints", "persistentvolumeclaims"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentic-sre-executor
+  namespace: agentic-sre-demo
+subjects:
+  - kind: ServiceAccount
+    name: agentic-sre-executor
+    namespace: agentic-sre-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentic-sre-executor
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentic-sre-api
+  namespace: agentic-sre-system
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentic-sre-api-executor
+  namespace: agentic-sre-demo
+subjects:
+  - kind: ServiceAccount
+    name: agentic-sre-api
+    namespace: agentic-sre-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentic-sre-executor

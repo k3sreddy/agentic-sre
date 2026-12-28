@@ -2,13 +2,27 @@
 
 ## Status and scope
 
-**Phase 1 is implemented:** project foundation, typed configuration, structured logging, request
-correlation, health API (`/health`, `/health/live`, `/health/ready`), safe error handling, hardened
-container image and local Compose service.
+**Implemented and audited (2026-12-28):** project foundation plus Stages 1–9 are implemented and
+verified in this repository. The completion audit recorded 13/13 demo scenarios passing against
+kind (`docs/demo-results.json`), 246/246 tests at 92.63% coverage, clean ruff/mypy and zero
+findings from semgrep, gitleaks and trivy. Implemented functionality includes investigation,
+Kubernetes integration, LLM adapters, persistence, approvals, execution, recovery verification,
+reporting/dashboard, RBAC and the Jenkins pipeline (statically validated only).
 
-All investigation, Kubernetes, LLM, persistence, approval, execution and dashboard functionality in
-this document is **planned** and is not present in the Phase 1 codebase. Planned sections exist to
-constrain later phases and make trade-offs reviewable.
+**NOT IMPLEMENTED (future target state — not present in the codebase today):**
+
+- Transactional outbox and leased job dispatch (ADR-0003's `FOR UPDATE SKIP LOCKED` queue).
+- Separate API/worker/executor processes with distinct credentials — today one process and one
+  Kubernetes service account hold both the API and executor roles (see ADR-0001 status note).
+- Policy re-evaluation at execution time (executor revalidates approval/plan/target state, but not
+  a fresh policy decision).
+- Dry-run of remediation plans (`dry_run` does not appear anywhere in `src/`).
+- Rate limiting (`rate_limit` does not appear anywhere in `src/`); API rate limiting is a
+  pre-production requirement (L-1).
+- NetworkPolicy, TLS termination and OIDC (development token auth is used instead).
+
+Planned sections below exist to constrain later phases and make trade-offs reviewable; where they
+conflict with the current code, the code and this status note take precedence.
 
 ## Design principles
 
@@ -17,8 +31,11 @@ constrain later phases and make trade-offs reviewable.
    code, never LLM decisions.
 2. **Least privilege by process.** The API has no Kubernetes credentials; the read-only worker has
    no write permissions; only the executor can mutate allowlisted resources, and it has no LLM access.
+   *(Target state: not yet achieved — today a single process and a single Kubernetes service account
+   hold both API and executor roles; process/service-account separation is future work.)*
 3. **Durable state before side effects.** PostgreSQL is the source of truth. Work is dispatched
    through an outbox and leases so retries cannot silently lose or duplicate actions.
+   *(PostgreSQL as source of truth is implemented; outbox/lease dispatch is not — see status note.)*
 4. **Explicit approval and audit.** A remediation approval binds to an immutable plan hash, expires
    and is consumed once. Audit records capture who requested, approved and executed what.
 5. **Boring local development.** A modular monolith with one Python package, one image and
@@ -27,7 +44,7 @@ constrain later phases and make trade-offs reviewable.
 6. **No production-readiness claims without evidence.** README, status and test results state what
    has actually been executed and what remains planned.
 
-## Phase 1 implementation
+## Foundation (Phase 1) implementation
 
 ```text
 Client / orchestrator
@@ -65,9 +82,9 @@ Implemented modules:
 | `api/schemas/health.py` | Typed health response models |
 | `api/main.py` | Local/container entrypoint via `python -m agentic_sre.api.main` |
 
-There are no database, cache, Kubernetes, telemetry, LLM or remediation integrations in Phase 1.
-Readiness therefore contains only the `application` check; it will gain dependency checks when those
-dependencies exist.
+There are no database, cache, Kubernetes, telemetry, LLM or remediation integrations in the Phase 1
+foundation (historical statement; all of these exist in the tree as of 2026-12-28). Readiness in
+Phase 1 contained only the `application` check; dependency checks were added with the integrations.
 
 ### Phase 1 request behavior
 
@@ -114,9 +131,11 @@ Alertmanager webhook ──▶ API (auth, validation, dedupe, correlation)
 | Executor | `agents/execution/` + `integrations/kubernetes/actions.py` | PostgreSQL, restricted Kubernetes SA | Allowlisted Kubernetes actions only |
 | Dashboard | `dashboard/` | Same-origin session; no database or Kubernetes access | Via API only |
 
-The API, worker and executor use the same image with different commands and Kubernetes service
-accounts (Phase 10). Local Compose starts only the API in Phase 1; worker and executor roles arrive
-with their phases.
+The API, worker and executor are designed to use the same image with different commands and
+Kubernetes service accounts (Phase 10). **As of 2026-12-28 this separation is not implemented:**
+local Compose runs the API, PostgreSQL and Redis (plus a one-shot migrator), and the deployed
+single process together with one Kubernetes service account (`infrastructure/kubernetes/base/rbac.yaml`)
+performs both API and executor duties.
 
 ### Agents
 
@@ -136,8 +155,10 @@ autonomous multi-agent framework.
 
 The `policy_engine/` is a pure, versioned rule engine with explicit rule IDs. It receives a proposed
 action, incident, actor, namespace policy, limits and mode, and returns `allow`, `require_approval`
-or `deny`. Unknown actions and resources are denied by default. It is evaluated before submission and
-again immediately before execution. LLM reasoning is not an input to authorization.
+or `deny`. Unknown actions and resources are denied by default. It is evaluated before submission.
+**Re-evaluation immediately before execution is not implemented** (known gap: the executor
+revalidates approval, plan hash and target state, but not a fresh policy decision). LLM reasoning
+is not an input to authorization.
 
 ### Action catalog
 
@@ -150,7 +171,7 @@ again immediately before execution. LLM reasoning is not an input to authorizati
 | `rollback_deployment` | R2 | Specific previously observed revision, approval | Roll forward to the revision active at approval if needed, with approval |
 | Node drain, pod delete, exec, arbitrary patch, secret read | R3 | Not implemented; denied | Not applicable |
 
-### Incident workflow (planned)
+### Incident workflow (implemented in-process; outbox dispatch not implemented)
 
 1. Alertmanager sends an authenticated webhook.
 2. API validates and deduplicates the alert, then creates or updates an incident and an outbox job.
@@ -170,13 +191,20 @@ again immediately before execution. LLM reasoning is not an input to authorizati
 Failure at any step moves the workflow to an explicit failed, denied, inconclusive or escalated state.
 It never silently claims success.
 
-### Data model (planned)
+### Data model (implemented — note naming differences)
 
-Core tables: `alerts`, `incidents`, `alert_events`, `evidence`, `investigations`, `plans`,
-`plan_actions`, `policy_decisions`, `approvals`, `executions`, `execution_attempts`, `validations`,
-`reports`, `audit_events` and `outbox_jobs`. The relational model and migrations are introduced in
-Phase 2. Evidence is redacted and bounded before persistence; secrets from Kubernetes are never
-collected.
+The 11 tables actually implemented in `persistence/models.py` as of 2026-12-28 are: `alerts`,
+`incidents`, `evidence`, `investigations`, `policy_decisions`, `remediation_plans`, `approvals`,
+`executions`, `execution_attempts`, `recovery_verifications` and `audit_events`. Migrations are
+applied by `persistence/migrate.py` (not Alembic).
+
+Earlier planning notes listed a target table set of `alerts`, `incidents`, `alert_events`,
+`evidence`, `investigations`, `plans`, `plan_actions`, `policy_decisions`, `approvals`,
+`executions`, `execution_attempts`, `validations`, `reports`, `audit_events` and `outbox_jobs`.
+`alert_events`, `plans`, `plan_actions`, `validations`, `reports` and `outbox_jobs` do **not**
+exist in the current tree; `remediation_plans` and `recovery_verifications` were added under
+different names. Evidence is redacted and bounded before persistence; secrets from Kubernetes are
+never collected.
 
 Agent-run and execution records use the table names above rather than a separate "agent execution"
 entity: `investigations` stores Investigation Agent runs and their evidence references, `executions`
@@ -211,9 +239,10 @@ pair; the table names in this section are authoritative for migrations (see
 
 - **Phase 1 local:** Python virtualenv or hardened Compose API service; read-only root filesystem,
   UID 10001, all capabilities dropped, bound to loopback.
-- **Later local:** PostgreSQL/Redis and observability profiles, plus a dedicated `agentic-sre-dev`
-  kind cluster for Kubernetes integration tests. The existing `ai-autonomy-demo` cluster is unrelated
-  and is never modified.
+- **Local (as of 2026-12-28):** hardened Compose stack (`api`, `postgres`, `redis`, one-shot
+  migrator) plus a dedicated `kind-agentic-sre` kind cluster (namespace `agentic-sre-demo`) used by
+  the demo and gated E2E tests. The existing `ai-autonomy-demo` cluster is unrelated and is never
+  modified.
 - **Kubernetes/RKE2-compatible:** Helm chart with separate service accounts, Role/RoleBindings,
   NetworkPolicies (requires a policy-capable CNI), PDBs, probes and resource limits. RKE2 verification
   is only claimed if actually performed.
@@ -229,8 +258,9 @@ policy_engine/ depends on domain contracts only
 agents/execution/ is the only agent allowed to import Kubernetes mutation handlers
 ```
 
-`domain/` will hold shared typed records and state machines; `policy_engine/` must not import LLM
-adapters. Architecture tests in later phases will enforce these boundaries.
+`domain/` holds shared typed records and state machines; `policy_engine/` does not import LLM
+adapters. Architecture/integration tests in the tree enforce these boundaries (for example
+`tests/integration/test_manifests.py` RBAC assertions).
 
 ## Related documents
 

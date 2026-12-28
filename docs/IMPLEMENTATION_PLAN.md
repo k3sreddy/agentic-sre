@@ -11,26 +11,27 @@
 
 ## Phase status
 
-| Phase | Name | Status |
+| Phase | Name | Status (corrected 2026-12-28 per independent completion audit) |
 |---|---|---|
 | 1 | Repository foundation | **Complete** |
-| 2 | Backend and persistence | Not started |
-| 3 | Observability integration | Not started |
-| 4 | Kubernetes monitoring | Not started |
-| 5 | AI investigation agent | Not started |
-| 6 | Remediation planner and policy engine | Not started |
-| 7 | Human approval and execution | Not started |
-| 8 | Recovery validation | Not started |
-| 9 | Dashboard | Not started |
-| 10 | Jenkins and DevSecOps | Not started |
-| 11 | End-to-end scenarios | Not started |
-| 12 | Final engineering review | Not started |
+| 2 | Backend and persistence | **Complete** |
+| 3 | Observability integration | **Complete** |
+| 4 | Kubernetes monitoring | **Complete** |
+| 5 | AI investigation agent | **Complete** |
+| 6 | Remediation planner and policy engine | **Complete** |
+| 7 | Human approval and execution | **Complete** |
+| 8 | Recovery validation | **Complete** |
+| 9 | Dashboard | **Complete** |
+| 10 | Jenkins and DevSecOps | **Implemented** — Jenkinsfile with 14 stages, statically validated by `scripts/validate_jenkinsfile.py` only (no Jenkins server exists) |
+| 11 | End-to-end scenarios | **Complete** — 13/13 demo scenarios against kind (`docs/demo-results.json`, 2026-12-28) plus 3 gated kind E2E tests |
+| 12 | Final engineering review | Five independent reviews completed 2026-12-28 (QA APPROVE; Python/Kubernetes/Security APPROVE WITH FINDINGS; Architect ACCEPT WITH FINDINGS; no BLOCKERs); final sign-off not recorded |
 
-The Phase 1 status above reflects the implementation evidence recorded in
-[PROJECT_STATUS.md](PROJECT_STATUS.md) and [TEST_RESULTS.md](TEST_RESULTS.md). The independent
-Phase 1 acceptance gate decision is recorded in [PHASE_ACCEPTANCE.md](PHASE_ACCEPTANCE.md) and
-[PHASE_1_ACCEPTANCE_REPORT.md](PHASE_1_ACCEPTANCE_REPORT.md); Phase 2 does not start until that gate
-is accepted.
+The statuses above reflect the independent completion audit evidence recorded in
+[PROJECT_STATUS.md](PROJECT_STATUS.md) and [TEST_RESULTS.md](TEST_RESULTS.md). The historical
+Phase 1 gate decision (2026-12-26, superseded) is recorded in
+[PHASE_ACCEPTANCE.md](PHASE_ACCEPTANCE.md) and [PHASE_1_ACCEPTANCE_REPORT.md](PHASE_1_ACCEPTANCE_REPORT.md);
+the execution policy line "Phase 2 does not start until Phase 1 acceptance criteria pass" is
+historical — Phase 1 acceptance was resolved and Phases 2–9 were implemented.
 
 ## Phase 1 — Repository foundation (complete)
 

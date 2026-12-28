@@ -2,7 +2,11 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Implementation:** Planned for Phases 4–6; no LLM or policy code exists in Phase 1
+- **Implementation:** Implemented as of 2026-12-28 (audited) — the original note *"Planned for
+  Phases 4–6; no LLM or policy code exists in Phase 1"* is **stale**: LLM adapters, evidence
+  handling, the deterministic policy engine, typed execution handlers and schema validation all
+  exist in the tree (see `tests/policy/`, `tests/unit/test_llm.py`, `src/agentic_sre/`).
+  Residual not-implemented item: policy is not re-evaluated a second time at execution time.
 
 ## Context
 

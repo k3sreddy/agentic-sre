@@ -1,12 +1,18 @@
 """Health and readiness routes."""
 
-from fastapi import APIRouter, Request
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Request, Response
 
 from agentic_sre import __version__
 from agentic_sre.api.schemas.health import HealthResponse, ReadinessResponse
 from agentic_sre.core.config import Settings
 
 router = APIRouter(prefix="/health", tags=["health"])
+
+_IN_MEMORY_SQLITE = ("sqlite://", "sqlite:///:memory:")
 
 
 def _settings(request: Request) -> Settings:
@@ -32,13 +38,38 @@ async def liveness(request: Request) -> HealthResponse:
     return HealthResponse(service=settings.app_name, version=__version__)
 
 
+def _redis_ready(url: str) -> bool:
+    try:
+        import redis
+
+        client = redis.Redis.from_url(url, socket_timeout=1.0, socket_connect_timeout=1.0)
+        try:
+            return bool(client.ping())
+        finally:
+            client.close()
+    except Exception:
+        return False
+
+
 @router.get("/ready", response_model=ReadinessResponse, summary="Readiness probe")
-async def readiness(request: Request) -> ReadinessResponse:
-    """Report readiness. Phase 1 has no external dependencies to verify."""
+async def readiness(request: Request, response: Response) -> ReadinessResponse:
+    """Report readiness including configured persistent dependencies."""
 
     settings = _settings(request)
+    checks: dict[str, Literal["ok", "unavailable"]] = {"application": "ok"}
+
+    if settings.database_url not in _IN_MEMORY_SQLITE:
+        db = getattr(request.app.state, "db", None)
+        checks["database"] = "ok" if (db is not None and db.ping()) else "unavailable"
+    if settings.redis_url:
+        checks["redis"] = "ok" if _redis_ready(settings.redis_url) else "unavailable"
+
+    degraded = any(value != "ok" for value in checks.values())
+    if degraded:
+        response.status_code = 503
     return ReadinessResponse(
         service=settings.app_name,
         version=__version__,
-        checks={"application": "ok"},
+        status="degraded" if degraded else "ok",
+        checks=checks,
     )

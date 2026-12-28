@@ -1,0 +1,253 @@
+{
+  "generated_at": "2026-12-28T03:52:54.687293+00:00",
+  "context": "kind-agentic-sre",
+  "namespace": "agentic-sre-demo",
+  "summary": {
+    "total": 13,
+    "passed": 13,
+    "failed": 0
+  },
+  "scenarios": [
+    {
+      "name": "happy_path_kind_recovery",
+      "kind": "positive",
+      "passed": true,
+      "details": {
+        "incident_id": 1,
+        "evidence_kinds": [
+          "alert_metadata",
+          "deployment",
+          "pods"
+        ],
+        "investigation_success": true,
+        "investigation_provider": "fake",
+        "policy_outcome": "requires_approval",
+        "plan_id": "plan-0d79705d791b",
+        "plan_action": "restart_deployment",
+        "plan_hash": "58a6fab2e4e5ed4b729f640f06935798281720a9c4df82f5a4fbfe0ff2045ce0",
+        "approval_id": "apr-5ac6e1b3ad17",
+        "execution_id": "exec-e4cd79148687",
+        "execution_status": "succeeded",
+        "attempt_count": 1,
+        "rollout_snapshot": {
+          "desired": 1,
+          "generation": 29,
+          "observedGeneration": 29,
+          "updatedReplicas": 1,
+          "availableReplicas": 1,
+          "readyReplicas": 1,
+          "readyPods": 1
+        },
+        "verification_id": "ver-4c0f5ce0f43d",
+        "verification_status": "recovered",
+        "checks": {
+          "deployment_rollout": "recovered",
+          "pod_readiness": "recovered",
+          "resource_health": "recovered",
+          "service_availability": "recovered",
+          "pvc_capacity": "recovered"
+        },
+        "incident_status": "resolved",
+        "audit_valid": true,
+        "audit_event_count": 10,
+        "dashboard_totals": {
+          "alerts": 1,
+          "incidents": 1,
+          "evidence": 3,
+          "investigations": 1,
+          "policy_decisions": 1,
+          "plans": 1,
+          "approvals": 1,
+          "executions": 1,
+          "recovery_verifications": 1,
+          "audit_events": 10
+        },
+        "duration_seconds": 2.79
+      },
+      "error": null
+    },
+    {
+      "name": "ollama_unavailable",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "investigation_success": false,
+        "error_type": "provider_unavailable",
+        "hypothesis_retained": true,
+        "policy_outcome": "requires_approval",
+        "plan_created": true,
+        "audit_valid": true,
+        "duration_seconds": 0.09
+      },
+      "error": null
+    },
+    {
+      "name": "invalid_investigation_output",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "invalid_json": {
+          "success": false,
+          "error_type": "invalid_output",
+          "hypothesis_retained": true,
+          "policy_outcome": "requires_approval"
+        },
+        "invalid_schema": {
+          "success": false,
+          "error_type": "invalid_output",
+          "hypothesis_retained": true,
+          "policy_outcome": "requires_approval"
+        },
+        "duration_seconds": 0.11
+      },
+      "error": null
+    },
+    {
+      "name": "invalid_evidence_reference",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "success": false,
+        "error_type": "invalid_evidence_reference",
+        "observed_citations": [],
+        "policy_outcome": "requires_approval",
+        "duration_seconds": 0.05
+      },
+      "error": null
+    },
+    {
+      "name": "policy_denial",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "scenario": "node_not_ready",
+        "outcome": "deny",
+        "reasoning": "Policy 1.0: Node-level drain is not an allowlisted action; escalate to human operator",
+        "plan_created": false,
+        "incident_status": "escalated",
+        "audit_valid": true,
+        "duration_seconds": 0.06
+      },
+      "error": null
+    },
+    {
+      "name": "rejected_approval",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "approval_status": "rejected",
+        "execution_http_status": 403,
+        "error_code": "approval_not_approved",
+        "execution_persisted": 0,
+        "duration_seconds": 0.07
+      },
+      "error": null
+    },
+    {
+      "name": "expired_approval",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "error_code": "approval_expired",
+        "http_status": 409,
+        "execution_persisted": 0,
+        "duration_seconds": 0.08
+      },
+      "error": null
+    },
+    {
+      "name": "modified_remediation_plan",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "error_code": "plan_tampered",
+        "http_status": 409,
+        "execution_persisted": 0,
+        "audit_valid": true,
+        "duration_seconds": 0.08
+      },
+      "error": null
+    },
+    {
+      "name": "duplicate_execution",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "first_execution_status": "succeeded",
+        "replay_code": "approval_already_used",
+        "duplicate_key_code": "duplicate_execution",
+        "persisted_executions": 1,
+        "duration_seconds": 0.13
+      },
+      "error": null
+    },
+    {
+      "name": "kubernetes_api_unavailable",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "evidence_kinds": [
+          "alert_metadata",
+          "kubernetes_api_status"
+        ],
+        "execution_status": "failed",
+        "execution_error": "simulated Kubernetes API outage",
+        "attempts": 1,
+        "audit_valid": true,
+        "duration_seconds": 0.09
+      },
+      "error": null
+    },
+    {
+      "name": "execution_timeout",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "execution_status": "timeout",
+        "execution_error": "execution timeout exceeded",
+        "duration_ms": 204.39,
+        "audit_valid": true,
+        "duration_seconds": 0.29
+      },
+      "error": null
+    },
+    {
+      "name": "failed_recovery_verification",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "verification_id": "ver-f54d3d275324",
+        "overall_status": "not_recovered",
+        "checks": {
+          "deployment_rollout": "not_recovered",
+          "pod_readiness": "not_recovered",
+          "resource_health": "not_recovered",
+          "service_availability": "recovered",
+          "pvc_capacity": "recovered"
+        },
+        "incident_status": "not_recovered",
+        "execution_status": "succeeded",
+        "duration_seconds": 3.21
+      },
+      "error": null
+    },
+    {
+      "name": "verification_failed_unavailable",
+      "kind": "negative",
+      "passed": true,
+      "details": {
+        "overall_status": "verification_failed",
+        "incident_status": "verification_failed",
+        "checks": {
+          "deployment_rollout": "verification_failed",
+          "pod_readiness": "verification_failed",
+          "resource_health": "verification_failed",
+          "service_availability": "verification_failed",
+          "pvc_capacity": "verification_failed"
+        },
+        "duration_seconds": 0.1
+      },
+      "error": null
+    }
+  ]
+}

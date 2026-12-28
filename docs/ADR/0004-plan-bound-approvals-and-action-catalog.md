@@ -2,7 +2,12 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Implementation:** Planned for Phases 6–7
+- **Implementation:** Implemented as of 2026-12-28 (audited) — the original note *"Planned for
+  Phases 6–7"* is **stale**. Immutable plans, hash-bound single-use approvals, the allowlisted
+  action catalog and executor revalidation exist and are covered by tests and the 13/13 demo.
+  **NOT implemented (marked explicitly):** dry-run of plans and rate limits do not exist anywhere
+  in `src/` (verified: no `dry_run`/`rate_limit` matches); policy is not re-evaluated at execution
+  time; approval *decision* persistence is not atomic (follow-up W2).
 
 ## Context
 
@@ -24,6 +29,13 @@ actions would be difficult to validate and audit.
   approval, policy, rate limits and target UID immediately before mutation. Drift marks the action
   stale instead of acting on a different resource.
 - Dry-run is supported. Failed recovery is escalated; rollback is a separately authorized plan.
+
+  **Correction (2026-12-28):** the two claims above about *rate limits* and *dry-run* are **false
+  for the current tree** — neither is implemented (no `rate_limit` or `dry_run` code exists in
+  `src/`). Rate limiting is pre-production requirement L-1. The remaining claims (single-use
+  approval consumption, plan-hash/UID revalidation before mutation, escalation on failed recovery,
+  separately authorized rollback) are implemented and tested; note that the approval *decision
+  write* itself is not atomic (follow-up W2).
 
 ## Consequences
 

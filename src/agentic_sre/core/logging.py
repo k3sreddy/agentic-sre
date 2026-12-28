@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import TextIO
+from collections.abc import MutableMapping
+from typing import Any, TextIO
 
 import structlog
 
 from agentic_sre.core.config import LogLevel
+from agentic_sre.core.redaction import redact_structure
+
+
+def redact_processor(
+    _logger: Any, _method_name: str, event_dict: MutableMapping[str, Any]
+) -> dict[str, Any]:
+    """Redact secret-looking fields and values before an event is rendered."""
+
+    return dict(redact_structure(event_dict))
 
 
 def configure_logging(
@@ -29,6 +39,7 @@ def configure_logging(
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
+        redact_processor,
     ]
     renderer: structlog.types.Processor = (
         structlog.processors.JSONRenderer()

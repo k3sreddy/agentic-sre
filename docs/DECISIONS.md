@@ -5,10 +5,10 @@ This log is the quick index plus smaller implementation decisions.
 
 | ID | Decision | Status | Rationale | Implementation |
 |---|---|---|---|---|
-| ADR-0001 | Modular monolith with role-separated API, worker and executor processes | Accepted | Independent testability and least privilege without microservice overhead | Package layout exists; worker/executor processes later |
-| ADR-0002 | Evidence-first AI; deterministic policy and typed execution | Accepted | Untrusted logs/model output cannot authorize or execute changes | Planned Phases 4–7 |
-| ADR-0003 | PostgreSQL source of truth; Redis non-authoritative | Accepted | Durable incidents, approvals and audit survive cache loss | Planned Phase 2+ |
-| ADR-0004 | Immutable plans, hash-bound single-use approvals, allowlisted actions | Accepted | Prevents scope drift, replay and unsafe automation | Planned Phases 6–7 |
+| ADR-0001 | Modular monolith with role-separated API, worker and executor processes | Accepted | Independent testability and least privilege without microservice overhead | Package layout and API/workflow/executor code exist (audited 2026-12-28); separate worker/executor **processes** still planned — one process/one service account holds both roles today |
+| ADR-0002 | Evidence-first AI; deterministic policy and typed execution | Accepted | Untrusted logs/model output cannot authorize or execute changes | Implemented (LLM adapters, evidence, policy engine, typed handlers) as of 2026-12-28; policy re-evaluation at execution time not implemented |
+| ADR-0003 | PostgreSQL source of truth; Redis non-authoritative | Accepted | Durable incidents, approvals and audit survive cache loss | Persistence implemented (2026-12-28); outbox/leased-job dispatch and rate-limit fast paths not implemented |
+| ADR-0004 | Immutable plans, hash-bound single-use approvals, allowlisted actions | Accepted | Prevents scope drift, replay and unsafe automation | Implemented (2026-12-28); dry-run and rate limits explicitly **not implemented**; approval decision write not atomic (W2) |
 | ADR-0005 | FastAPI, typed settings, structlog and module entrypoint | Accepted | Simple typed foundation, testable without external services; works in paths with spaces | Implemented Phase 1 |
 
 ## Implementation decisions — Phase 1
@@ -34,11 +34,11 @@ This log is the quick index plus smaller implementation decisions.
 | Retain the documented directory layout with `.gitkeep` placeholders | Git does not track empty directories, so the layout in README and ARCHITECTURE would disappear after the first clone | `automation/`, `dashboard/`, `docker/`, `infrastructure/`, `jenkins/shared-library/` and the future `tests/` directories hold placeholders; Python packages already hold `__init__.py` markers. Implemented in Phase 1 |
 | Exclude local env files and tool state in `.dockerignore` | `.env` can hold local overrides or secrets and must never enter the image build context; docs, tests and tool configuration are not needed at runtime | `.dockerignore` excludes `.env`, `.env.*`, `.opencode`, `.DS_Store`, Python caches and coverage output in addition to tests, docs and deployment placeholders. Implemented in Phase 1 |
 
-## Planning decisions — Phase 2 (not implemented)
+## Planning decisions — Phase 2 (corrected 2026-12-28: persistence IS implemented; the old "not implemented" label was stale)
 
 | Decision | Rationale | Consequence |
 |---|---|---|
-| Use the architecture data-model table names for agent and execution records; no separate `AgentExecution` entity | [ARCHITECTURE.md](ARCHITECTURE.md) already models an Investigation Agent run as `investigations`, one approved plan action as `executions` and each executor invocation as `execution_attempts`, with `validations` and `reports` for the other agent runs; a parallel "AgentExecution" table would duplicate that structure | Phase 2 migrations follow the names in [ARCHITECTURE.md](ARCHITECTURE.md); the Phase 2 task list in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) uses them. Earlier planning notes that said "AgentExecution" refer to the `executions` / `execution_attempts` pair. Planned for Phase 2 |
+| Use the architecture data-model table names for agent and execution records; no separate `AgentExecution` entity | [ARCHITECTURE.md](ARCHITECTURE.md) already models an Investigation Agent run as `investigations`, one approved plan action as `executions` and each executor invocation as `execution_attempts`, with `validations` and `reports` for the other agent runs; a parallel "AgentExecution" table would duplicate that structure | **Implemented (2026-12-28):** `investigations`, `executions` and `execution_attempts` exist in `persistence/models.py`; `validations` and `reports` were not created — recovery results live in `recovery_verifications`, and plans are `remediation_plans`. Earlier planning notes that said "AgentExecution" refer to the `executions` / `execution_attempts` pair. |
 
 ## Open decisions for later phases
 
@@ -46,3 +46,13 @@ This log is the quick index plus smaller implementation decisions.
 - Redis usage boundary and exact rate-limit algorithm after persistence is implemented (Phase 2+).
 - Lightweight local observability profile and kind cluster resource budget (Phase 3/10).
 - Whether OPA becomes worthwhile once policy consumers multiply; v1 remains deterministic Python.
+
+## Decisions — 2026-12-28 (completion audit follow-ups)
+
+| ID | Decision | Status | Rationale | Implementation |
+|---|---|---|---|---|
+| D-2026-12-28-a | **M-1 redaction compound-key fix accepted for implementation** | Accepted — in progress | Redaction misses compound keys (finding M-1 from the Security review); sensitive data could persist unredacted | Fix in progress as of 2026-12-28; not yet verified complete |
+| D-2026-12-28-b | **M-2 documentation reconciliation performed** | Done (2026-12-28) | Status/test/security/ADR docs contained stale claims that contradicted the shipped tree (planned/not-started wording, 224/92.67% figures, Phase-1-only security status, stale ADR implementation notes) | `docs/ARCHITECTURE.md`, `docs/PROJECT_STATUS.md`, `docs/TEST_RESULTS.md`, `docs/DEMO_AND_E2E.md`, `docs/SECURITY_REVIEW_PHASE_2.md`, `docs/PHASE_2_ACCEPTANCE_REPORT.md`, `docs/ARCHITECTURE_REVIEW_PHASE_2.md`, ADR-0001–0004, this log, `docs/PHASE_ACCEPTANCE.md`, `docs/PHASE_1_ACCEPTANCE_REPORT.md`. `docs/SECURITY_MODEL.md` could not be edited by the architect (permission scope) — handed off |
+| D-2026-12-28-c | **`docs/THREAT_MODEL.md` explicitly DEFERRED** | Open deliverable | Threat content currently lives in `docs/SECURITY_MODEL.md` ("Threat summary" section); a standalone threat model is not yet written | Deferred, not dropped — remains an open deliverable to be produced by security-engineer |
+| D-2026-12-28-d | **Accepted residual risks for local/disposable scope** | Accepted | (1) Dev-token trust boundary: development bearer tokens with a non-loopback explicit opt-in are acceptable outside production; (2) no Kubernetes NetworkPolicy (deferred to Phase 10; kind's default CNI does not enforce policies); (3) local SQLite audit guarantees in kind — the append-only trigger is proven only on PostgreSQL, SQLite runs are the disposable local default | Accepted for the local/disposable environment only; all three must be revisited before any production use |
+| D-2026-12-28-e | **Follow-up backlog and pre-production requirements recorded** | Open | Known weaknesses from the audit must be tracked rather than silently fixed: **W1** no stuck-`running` execution reaper; **W2** non-atomic approval decision write; **W3** external I/O inside transactions; **W4** no incident state machine; **W5** no evidence recency re-check at execution; **W6** O(n) audit verify; **W7** self-approval is username-equality only. Pre-production requirements: **L-1** rate limiting; **L-4** SQLite-in-kind audit limitation; **L-8** CI scope gaps (no trivy fs/config gate in pipeline, SAST only covers `src/`, gitleaks `--no-git`, shared library `@main`) | Open — none of W1–W7 or L-1/L-4/L-8 are implemented as of 2026-12-28 |

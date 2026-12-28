@@ -2,7 +2,10 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Implementation:** Phase 1 API process implemented; worker and executor processes planned
+- **Implementation:** Partially implemented as of 2026-12-28 — the modular monolith package
+  layout, API and workflow/executor code exist and are audited, but the **role-separated processes
+  are NOT implemented**: one process and one Kubernetes service account currently hold both API and
+  executor roles. Worker/executor process and service-account separation remains planned.
 
 ## Context
 

@@ -2,7 +2,13 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
-- **Implementation:** Planned for Phase 2 and later
+- **Implementation:** Partially implemented as of 2026-12-28 (audited) — the original note
+  *"Planned for Phase 2 and later"* is **stale**: PostgreSQL persistence, the audit trail and the
+  append-only audit trigger are implemented (`persistence/models.py`, `persistence/migrate.py`,
+  SQLite/PostgreSQL tests, Compose postgres/redis services, `/health/ready` database check).
+  **Not implemented:** the transactional outbox and `FOR UPDATE SKIP LOCKED` leased job dispatch;
+  Redis exists in Compose but the durable rate-limit/dedupe fast-path usage is not implemented.
+  Rate limiting itself does not exist in `src/`.
 
 ## Context
 
