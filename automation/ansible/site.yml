@@ -1,0 +1,125 @@
+---
+# Local-only readiness verification for the Agentic SRE demo stack.
+# Read-only: inspects Docker Compose, PostgreSQL, Redis, the API health
+# endpoints and the isolated kind cluster. It never mutates clusters,
+# volumes or production systems.
+- name: Verify the local Agentic SRE stack is ready
+  hosts: local
+  gather_facts: false
+  vars:
+    repo_root: "{{ playbook_dir | dirname | dirname }}"
+    kind_context: "{{ agentic_sre_kube_context | default('kind-agentic-sre') }}"
+    api_health_url: "{{ agentic_sre_api_health_url | default('http://127.0.0.1:8000/health/ready') }}"
+
+  tasks:
+    - name: Check Docker daemon is reachable
+      ansible.builtin.command:
+        cmd: docker info --format '{{ "{{" }}.ServerVersion{{ "}}" }}'
+      register: docker_info
+      changed_when: false
+      failed_when: docker_info.rc != 0
+
+    - name: Check Docker Compose services are running
+      ansible.builtin.command:
+        cmd: docker compose ps --status running --services
+        chdir: "{{ repo_root }}"
+      register: compose_services
+      changed_when: false
+      failed_when: compose_services.rc != 0
+
+    - name: Assert required Compose services are running
+      ansible.builtin.assert:
+        that:
+          - "'postgres' in compose_services.stdout_lines"
+          - "'redis' in compose_services.stdout_lines"
+          - "'api' in compose_services.stdout_lines"
+        fail_msg: "Expected postgres, redis and api to be running: {{ compose_services.stdout_lines }}"
+        success_msg: "Compose services running: {{ compose_services.stdout_lines | join(', ') }}"
+
+    - name: Check PostgreSQL accepts connections
+      ansible.builtin.command:
+        cmd: docker compose exec -T postgres pg_isready -U agentic_sre
+        chdir: "{{ repo_root }}"
+      register: pg_ready
+      changed_when: false
+      failed_when: pg_ready.rc != 0
+
+    - name: Check Redis responds to PING
+      ansible.builtin.command:
+        cmd: docker compose exec -T redis redis-cli ping
+        chdir: "{{ repo_root }}"
+      register: redis_ping
+      changed_when: false
+      failed_when: redis_ping.rc != 0 or 'PONG' not in redis_ping.stdout
+
+    - name: Check API readiness endpoint reports healthy dependencies
+      ansible.builtin.command:
+        cmd: "curl -fsS {{ api_health_url }}"
+      register: api_ready
+      changed_when: false
+      failed_when: api_ready.rc != 0
+
+    - name: Assert API readiness payload
+      ansible.builtin.assert:
+        that:
+          - "'\"status\":\"ok\"' in api_ready.stdout"
+          - "'\"database\":\"ok\"' in api_ready.stdout"
+          - "'\"redis\":\"ok\"' in api_ready.stdout"
+        fail_msg: "API readiness payload not healthy: {{ api_ready.stdout }}"
+        success_msg: "API readiness healthy (database and redis ok)"
+
+    - name: Check isolated kind context exists
+      ansible.builtin.command:
+        cmd: kubectl config get-contexts -o name
+      register: kube_contexts
+      changed_when: false
+      failed_when: kube_contexts.rc != 0
+
+    - name: Assert kind context is available
+      ansible.builtin.assert:
+        that:
+          - kind_context in kube_contexts.stdout_lines
+        fail_msg: "Expected kind context {{ kind_context }}; not modifying any other context."
+        success_msg: "Kind context {{ kind_context }} available"
+
+    - name: Check the control-plane node is Ready
+      ansible.builtin.command:
+        cmd: >-
+          kubectl --context {{ kind_context }} get nodes
+          --selector node-role.kubernetes.io/control-plane
+          -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}'
+      register: kind_nodes
+      changed_when: false
+      failed_when: kind_nodes.rc != 0
+
+    - name: Assert the kind node reports Ready
+      ansible.builtin.assert:
+        that:
+          - "'True' in kind_nodes.stdout"
+        fail_msg: "Kind node is not Ready: {{ kind_nodes.stdout }}"
+        success_msg: "Kind node Ready ({{ kind_nodes.stdout }})"
+
+    - name: Check Helm chart lints cleanly
+      ansible.builtin.command:
+        cmd: helm lint --strict infrastructure/helm/agentic-sre
+        chdir: "{{ repo_root }}"
+      register: helm_lint
+      changed_when: false
+      failed_when: helm_lint.rc != 0
+
+    - name: Check Terraform formatting is canonical
+      ansible.builtin.command:
+        cmd: terraform fmt -check -recursive
+        chdir: "{{ repo_root }}/infrastructure/terraform"
+      register: tf_fmt
+      changed_when: false
+      failed_when: tf_fmt.rc != 0
+
+    - name: Summarize readiness
+      ansible.builtin.debug:
+        msg:
+          - "Docker Engine: {{ docker_info.stdout }}"
+          - "Compose services: {{ compose_services.stdout_lines | join(', ') }}"
+          - "API readiness: {{ api_ready.stdout }}"
+          - "Kind context: {{ kind_context }}"
+          - "Helm chart and Terraform formatting validated"

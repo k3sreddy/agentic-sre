@@ -1,0 +1,31 @@
+# Local-only Alertmanager configuration for the Agentic SRE monitoring stack.
+#
+# Scope: receives alerts from the local Prometheus over the Compose network and
+# routes them to a local "null" receiver. A receiver with no integrations is a
+# deliberate, supported configuration: alerts are stored and visible in the
+# Alertmanager UI/API (/api/v1/alerts) but no notification leaves this machine.
+# There are no external webhook, email, Slack, PagerDuty or Opsgenie targets.
+#
+# To deliver notifications locally or elsewhere, add a receiver with an
+# integration (webhook_configs, email_configs, ...) and point `route.receiver`
+# at it — that is an explicit operator decision outside this local-only default.
+#
+# Observed 2026-12-29: `amtool check-config` accepts this file; alerts fired by
+# Prometheus were visible in the Alertmanager API with receiver "local-null".
+
+route:
+  receiver: local-null
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: local-null
+
+inhibit_rules:
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity="warning"
+    equal: [alertname, instance]

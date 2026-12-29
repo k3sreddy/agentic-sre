@@ -313,9 +313,11 @@ mutation (`service.py:1387–1456`):
 ```python
 claim = session.execute(
     update(Approval)
-    .where(Approval.approval_id == approval.approval_id,
-           Approval.status == "approved",
-           Approval.consumed_at.is_(None))
+    .where(
+        Approval.approval_id == approval.approval_id,
+        Approval.status == "approved",
+        Approval.consumed_at.is_(None),
+    )
     .values(consumed_at=claim_time)
 )
 if getattr(claim, "rowcount", 0) != 1:

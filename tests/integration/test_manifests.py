@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "infrastructure" / "kubernetes" / "base"
 DEMO = ROOT / "infrastructure" / "kubernetes" / "demo"
+MONITORING = ROOT / "infrastructure" / "monitoring"
 
 
 def load_documents(*paths: Path) -> list[dict[str, Any]]:
@@ -222,3 +227,256 @@ def test_no_manifest_uses_destructive_or_host_access_fields() -> None:
             "cluster-admin",
         ):
             assert forbidden not in text, f"{forbidden} found in {path.name}"
+
+
+def test_helm_chart_renders_expected_secure_resources() -> None:
+    chart = ROOT / "infrastructure" / "helm" / "agentic-sre"
+    assert (chart / "Chart.yaml").exists()
+    assert (chart / "values.yaml").exists()
+    helm = shutil.which("helm")
+    if helm is None:
+        pytest.skip("helm CLI is not installed in this environment")
+    result = subprocess.run(  # noqa: S603
+        [helm, "lint", "--strict", str(chart)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    rendered = subprocess.run(  # noqa: S603
+        [helm, "template", "agentic-sre", str(chart)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    docs = [doc for doc in yaml.safe_load_all(rendered) if isinstance(doc, dict)]
+    kinds = {(doc["kind"], doc["metadata"]["name"]) for doc in docs}
+    assert ("Namespace", "agentic-sre-system") in kinds
+    assert ("Namespace", "agentic-sre-demo") in kinds
+    assert ("Deployment", "agentic-sre-api") in kinds
+    assert ("Role", "agentic-sre-executor") in kinds
+    assert by_kind(docs, "ClusterRole") == []
+    role = next(doc for doc in docs if doc["kind"] == "Role")
+    assert all(set(rule["verbs"]) <= {"get", "list", "patch"} for rule in role["rules"])
+    patch_rule = next(rule for rule in role["rules"] if "patch" in rule["verbs"])
+    assert sorted(patch_rule["resourceNames"]) == ["crash-demo", "web"]
+    for deployment in by_kind(docs, "Deployment"):
+        for container in deployment["spec"]["template"]["spec"]["containers"]:
+            security = container["securityContext"]
+            assert security["readOnlyRootFilesystem"] is True
+            assert security["allowPrivilegeEscalation"] is False
+            assert "ALL" in security["capabilities"]["drop"]
+
+
+def test_compose_optional_profiles_are_local_only() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    assert "ollama" in services
+    assert "jenkins" in services
+    for name in ("ollama", "jenkins"):
+        assert name in services[name].get("profiles", [])
+        ports = services[name].get("ports", [])
+        assert ports, name
+        assert all(str(port).startswith("127.0.0.1:") for port in ports), name
+    assert "ollama" not in services["api"].get("depends_on", {})
+    assert "jenkins" not in services["api"].get("depends_on", {})
+    assert "ollama_models" in compose["volumes"]
+    assert "jenkins_home" in compose["volumes"]
+
+
+def test_terraform_configuration_targets_local_kind_only() -> None:
+    tf_dir = ROOT / "infrastructure" / "terraform"
+    for name in ("versions.tf", "providers.tf", "variables.tf", "main.tf", "outputs.tf"):
+        assert (tf_dir / name).exists(), name
+    variables = (tf_dir / "variables.tf").read_text(encoding="utf-8")
+    assert 'default     = "kind-agentic-sre"' in variables
+    assert "kind-agentic-sre" in (tf_dir / "variables.tf").read_text(encoding="utf-8")
+    assert "kubernetes_namespace_v1" in (tf_dir / "main.tf").read_text(encoding="utf-8")
+    assert "backend" not in (tf_dir / "versions.tf").read_text(encoding="utf-8")
+
+
+def test_ansible_playbook_is_local_only_readiness_check() -> None:
+    ansible_dir = ROOT / "automation" / "ansible"
+    playbook = yaml.safe_load((ansible_dir / "site.yml").read_text(encoding="utf-8"))
+    assert isinstance(playbook, list)
+    assert playbook
+    for play in playbook:
+        assert play["hosts"] == "local"
+        assert play.get("gather_facts") is False
+    inventory = (ansible_dir / "inventory" / "hosts.ini").read_text(encoding="utf-8")
+    assert "ansible_connection=local" in inventory
+    assert "kind-agentic-sre" in (ansible_dir / "site.yml").read_text(encoding="utf-8")
+
+
+def test_jenkins_casc_is_local_only_and_registers_the_pipeline() -> None:
+    casc = yaml.safe_load((ROOT / "jenkins" / "casc.yaml").read_text(encoding="utf-8"))
+    assert casc["unclassified"]["location"]["url"].startswith("http://127.0.0.1:8088")
+    assert casc["jenkins"]["numExecutors"] == 2
+    libraries = casc["unclassified"]["globalLibraries"]["libraries"]
+    assert libraries[0]["retriever"]["modernSCM"]["scm"]["git"]["remote"].startswith("file://")
+    jobs = casc["jobs"]
+    assert len(jobs) == 1
+    assert "agentic-sre-pipeline" in jobs[0]["script"]
+    assert "Jenkinsfile" in jobs[0]["script"]
+    dockerfile = (ROOT / "jenkins" / "Dockerfile").read_text(encoding="utf-8")
+    assert "ALLOW_LOCAL_CHECKOUT=true" in dockerfile
+
+
+def test_monitoring_profile_is_local_only_and_scrapes_api_metrics() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    grafana = services["grafana"]
+    for name in ("prometheus", "grafana"):
+        assert "monitoring" in services[name].get("profiles", []), name
+        ports = services[name].get("ports", [])
+        assert ports, name
+        assert all(str(port).startswith("127.0.0.1:") for port in ports), name
+    assert "prometheus_data" in compose["volumes"]
+    assert "grafana_data" in compose["volumes"]
+    assert grafana["depends_on"]["prometheus"]["condition"] == "service_healthy"
+    assert "prometheus" not in (services["api"].get("depends_on") or {})
+    assert "grafana" not in (services["api"].get("depends_on") or {})
+
+    prom = yaml.safe_load((MONITORING / "prometheus.yml").read_text(encoding="utf-8"))
+    assert prom["global"]["scrape_interval"] == "15s"
+    by_job = {job["job_name"]: job for job in prom["scrape_configs"]}
+    scrape = by_job["agentic-sre-api"]
+    assert scrape["metrics_path"] == "/metrics"
+    assert scrape["static_configs"][0]["targets"] == ["api:8000"]
+    assert scrape["authorization"]["type"] == "Bearer"
+    assert scrape["authorization"]["credentials_file"].startswith("/run/secrets/")
+    # Local-only: no remote write/read or federation targets.
+    assert "remote_write" not in prom
+    assert "remote_read" not in prom
+    assert "scrape_configs" in prom
+
+    bearer = (MONITORING / "metrics-token").read_text(encoding="utf-8").strip()
+    assert bearer == "local-dev-viewer-token"
+
+    datasource = yaml.safe_load(
+        (MONITORING / "grafana" / "provisioning" / "datasources" / "datasource.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    ds = datasource["datasources"][0]
+    assert ds["type"] == "prometheus"
+    assert ds["url"] == "http://prometheus:9090"
+
+    provider = yaml.safe_load(
+        (MONITORING / "grafana" / "provisioning" / "dashboards" / "dashboards.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert provider["providers"][0]["type"] == "file"
+    assert provider["providers"][0]["options"]["path"] == "/var/lib/grafana/dashboards"
+
+    dashboard = json.loads(
+        (MONITORING / "grafana" / "dashboards" / "agentic-sre-overview.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert dashboard["title"] == "Agentic SRE — Local overview"
+    assert dashboard["panels"]
+    exprs = " ".join(
+        target.get("expr", "")
+        for panel in dashboard["panels"]
+        for target in panel.get("targets", [])
+    )
+    assert "agentic_sre_audit_chain_valid" in exprs
+    assert "agentic_sre_http_requests_total" in exprs
+
+
+def test_monitoring_alerting_and_exporters_are_local_only() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+
+    # Alertmanager and the exporters are optional-profile, loopback/local-only.
+    for name in ("alertmanager", "node-exporter", "postgres-exporter", "redis-exporter"):
+        assert "monitoring" in services[name].get("profiles", []), name
+    for name in ("alertmanager", "node-exporter"):
+        ports = services[name].get("ports", [])
+        assert ports, name
+        assert all(str(port).startswith("127.0.0.1:") for port in ports), name
+    # Exporters bind no host ports at all: Prometheus reaches them internally.
+    for name in ("postgres-exporter", "redis-exporter"):
+        assert not services[name].get("ports"), name
+    assert "alertmanager_data" in compose["volumes"]
+    # Prometheus waits for a healthy Alertmanager; Grafana is not a dependency
+    # of the API, and the API does not depend on the monitoring profile.
+    assert services["prometheus"]["depends_on"]["alertmanager"]["condition"] == "service_healthy"
+    for name in ("prometheus", "grafana", "alertmanager"):
+        assert name not in (services["api"].get("depends_on") or {}), name
+
+    prom = yaml.safe_load((MONITORING / "prometheus.yml").read_text(encoding="utf-8"))
+    assert prom["rule_files"] == ["/etc/prometheus/rules.yml"]
+    assert prom["alerting"]["alertmanagers"][0]["static_configs"][0]["targets"] == [
+        "alertmanager:9093"
+    ]
+    jobs = {job["job_name"] for job in prom["scrape_configs"]}
+    assert jobs == {
+        "agentic-sre-api",
+        "alertmanager",
+        "node-exporter",
+        "postgres-exporter",
+        "redis-exporter",
+    }
+    # Local-only: no remote write/read or federation anywhere in the config.
+    assert "remote_write" not in prom
+    assert "remote_read" not in prom
+
+    rules = yaml.safe_load((MONITORING / "rules.yml").read_text(encoding="utf-8"))
+    groups = {group["name"]: group["rules"] for group in rules["groups"]}
+    assert set(groups) == {"agentic-sre-api", "agentic-sre-infra"}
+    alerts = {
+        rule["alert"]: rule
+        for group_rules in groups.values()
+        for rule in group_rules
+        if "alert" in rule
+    }
+    assert {
+        "AgenticSREApiTargetDown",
+        "AgenticSREApiHighErrorRate",
+        "AgenticSREAuditChainInvalid",
+        "AgenticSREMonitoringTargetDown",
+        "AgenticSRERedisDown",
+        "AgenticSREHighNodeMemory",
+    } <= set(alerts)
+    for name, rule in alerts.items():
+        assert rule["for"], name
+        assert rule["labels"]["severity"] in {"critical", "warning"}, name
+        assert rule["annotations"].get("summary"), name
+        # No external notification hints inside rule annotations.
+        assert "http://" not in json.dumps(rule["annotations"]), name
+        assert "https://" not in json.dumps(rule["annotations"]), name
+
+    alertmanager = yaml.safe_load((MONITORING / "alertmanager.yml").read_text(encoding="utf-8"))
+    receivers = {receiver["name"] for receiver in alertmanager["receivers"]}
+    assert receivers == {"local-null"}
+    assert alertmanager["route"]["receiver"] == "local-null"
+    # A "null" receiver holds no integrations: no email, webhook, Slack, etc.
+    # anywhere in the effective config, so no alert can leave this machine by
+    # default (the header comment only documents how an operator could opt in).
+    raw_am = "\n".join(
+        line
+        for line in (MONITORING / "alertmanager.yml").read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    )
+    for forbidden in ("webhook_configs", "email_configs", "slack_configs", "pagerduty_configs"):
+        assert forbidden not in raw_am
+    assert "http://" not in raw_am
+    assert "https://" not in raw_am
+
+    infra_dashboard = json.loads(
+        (MONITORING / "grafana" / "dashboards" / "agentic-sre-infrastructure.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert infra_dashboard["title"] == "Agentic SRE — Infrastructure & alerts"
+    assert len(infra_dashboard["panels"]) >= 6
+    infra_exprs = " ".join(
+        target.get("expr", "")
+        for panel in infra_dashboard["panels"]
+        for target in panel.get("targets", [])
+    )
+    for expected in ("ALERTS", "node_memory_MemAvailable_bytes", "redis_up", "up"):
+        assert expected in infra_exprs, expected

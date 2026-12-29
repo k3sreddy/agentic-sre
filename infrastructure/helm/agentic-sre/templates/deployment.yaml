@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentic-sre-api
+  namespace: {{ include "agentic-sre.systemNamespace" . }}
+  labels:
+    app: agentic-sre-api
+    {{- include "agentic-sre.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agentic-sre-api
+  template:
+    metadata:
+      labels:
+        app: agentic-sre-api
+        {{- include "agentic-sre.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.api.serviceAccountName }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.port }}
+          envFrom:
+            - configMapRef:
+                name: agentic-sre-config
+          env:
+            - name: AGENTIC_SRE_DEV_TOKENS_ENABLED
+              value: {{ .Values.api.devTokens.enabled | toString | quote }}
+            - name: AGENTIC_SRE_ALLOW_DEV_TOKENS_ON_NON_LOOPBACK
+              value: {{ .Values.api.devTokens.allowOnNonLoopback | toString | quote }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: {{ .Values.api.port }}
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: {{ .Values.api.port }}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: {{ .Values.api.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: agentic-sre-data
+        - name: tmp
+          emptyDir: {}

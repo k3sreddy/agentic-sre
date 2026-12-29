@@ -42,12 +42,19 @@ Execution → Independent Recovery Verification → Audit Report**
 - **Delivery assets:** hardened multi-stage Dockerfile, Docker Compose with PostgreSQL 16, Redis 7
   and migration startup; Jenkinsfile with shared-library steps; least-privilege Kubernetes RBAC,
   PVC-backed API deployment and synthetic demo workloads.
+- **Local platform tooling:** Helm chart mirroring the Kubernetes manifests, local-only Terraform
+  for the two kind namespaces, a read-only local Ansible readiness playbook, and optional Compose
+  profiles for containerised Ollama (live LLM investigation) and a loopback Jenkins sandbox that
+  executes the real Jenkinsfile. No cloud providers, remote clusters or production credentials.
 
 ## Prerequisites
 
 - Python 3.12–3.15 (local development uses 3.14.11) and Poetry 2.x
 - Docker with Docker Compose (verified with Docker 29.10.2 and Compose v5.3.0)
 - Optional for Kubernetes demo: `kind` and `kubectl`
+- Optional for local platform tooling: `helm` 3.x, `terraform` 1.x, `ansible-playbook`
+  (ansible-core 2.x). The local Ollama server and Jenkins controller run as containers from the
+  optional Compose profiles; no host Ollama daemon or Jenkins installation is needed.
 - `curl` for manual checks; GNU Make optional
 
 ## Local setup
@@ -124,8 +131,9 @@ Settings use the `AGENTIC_SRE_` prefix and optional `.env` file (see `.env.examp
 | `AGENTIC_SRE_AUTH_TOKENS` | empty | JSON token map for explicit identities |
 | `AGENTIC_SRE_DEV_TOKENS_ENABLED` | `true` | Enables built-in dev tokens outside production |
 | `AGENTIC_SRE_LLM_PROVIDER` | `ollama` | `ollama`, `fake` or `none` |
-| `AGENTIC_SRE_OLLAMA_BASE_URL` / `AGENTIC_SRE_OLLAMA_MODEL` | `http://127.0.0.1:11434` / `llama3.2:1b` | Ollama endpoint/model |
-| `AGENTIC_SRE_LLM_TIMEOUT_SECONDS` / `AGENTIC_SRE_LLM_MAX_RETRIES` | `20` / `1` | LLM bounds |
+| `AGENTIC_SRE_OLLAMA_BASE_URL` / `AGENTIC_SRE_OLLAMA_MODEL` | `http://127.0.0.1:11434` / `llama3.2:1b` | Ollama endpoint/model (Compose defaults to `http://ollama:11434`) |
+| `AGENTIC_SRE_OLLAMA_NUM_THREADS` | unset | Optional Ollama `options.num_thread`; Compose sets `2` to match the local Ollama CPU quota |
+| `AGENTIC_SRE_LLM_TIMEOUT_SECONDS` / `AGENTIC_SRE_LLM_MAX_RETRIES` | `20` / `1` | LLM bounds (Compose defaults to `300` / `0` for slow CPU-only local inference) |
 | `AGENTIC_SRE_ALLOWED_NAMESPACES` | `agentic-sre-demo` | Executor/verifier namespace scope (comma-separated) |
 | `AGENTIC_SRE_KUBECONFIG_PATH` / `AGENTIC_SRE_KUBE_CONTEXT` | empty | Optional Kubernetes client overrides |
 | `AGENTIC_SRE_EXECUTION_TIMEOUT_SECONDS` / `AGENTIC_SRE_EXECUTION_MAX_RETRIES` | `60` / `1` | Execution bounds |
@@ -148,6 +156,28 @@ both to become healthy, runs `python -m agentic_sre.persistence.migrate upgrade`
 `python -m agentic_sre.api.main` with schema auto-creation disabled, read-only root filesystem,
 UID/GID `10001` and all capabilities dropped. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
+Optional local-only profiles keep the default stack unchanged:
+
+```bash
+# Ollama model server on 127.0.0.1:11434 (Compose API reaches it at http://ollama:11434)
+docker compose --profile ollama up -d ollama
+docker compose exec ollama ollama pull llama3.2:1b
+
+# Local Jenkins controller on 127.0.0.1:8088 (executes Jenkinsfile via local Docker socket)
+docker compose --profile jenkins up --build -d jenkins
+
+# Local monitoring stack: Prometheus 9090 + Grafana 3000 + Alertmanager 9093 + exporters
+docker compose --profile monitoring up -d
+# or: make monitoring-up
+```
+
+The Ollama profile is CPU-only on Docker Desktop; a live `llama3.2:1b` investigation took about
+49–87 seconds in the 2026-12-29 verification, within the Compose 300-second local timeout. The
+Jenkins profile is a local sandbox (loopback, default local admin password from
+`JENKINS_ADMIN_PASSWORD`) and is not hardened for shared or production use. The monitoring
+profile is local-only (loopback ports, local TSDB, no remote write/read) — see
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §9.
+
 ## Kubernetes demo and end-to-end validation
 
 ```bash
@@ -167,11 +197,117 @@ AGENTIC_SRE_TEST_POSTGRES_URL="postgresql+psycopg://agentic_sre:agentic_sre_loca
 .venv/bin/python -m pytest -q
 ```
 
+## Local platform tooling (verified 2026-12-29)
+
+All commands below are local-only and target only the `kind-agentic-sre` context and loopback
+ports. Observed results are recorded in [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md).
+
+### Helm chart (`infrastructure/helm/agentic-sre`)
+
+Packages the same namespaces, RBAC, ConfigMap, PVC, API Deployment/Service and synthetic demo
+workloads as `infrastructure/kubernetes/`. Verified:
+
+```bash
+helm lint --strict infrastructure/helm/agentic-sre     # 0 failures (1 informational icon)
+helm template agentic-sre infrastructure/helm/agentic-sre >/dev/null
+kubectl apply --dry-run=client -f <(helm template agentic-sre infrastructure/helm/agentic-sre)
+make helm-lint
+```
+
+Server-side dry-run against the existing kind cluster fails only because the pre-existing
+namespaces lack Helm release ownership metadata; use `helm template`/client dry-run, a fresh
+namespace/cluster, or adopt the namespaces before a server-side install.
+
+### Terraform (`infrastructure/terraform`)
+
+Local-only `hashicorp/kubernetes` configuration pinned to `config_context = "kind-agentic-sre"`.
+It manages the two local namespaces (`agentic-sre-system`, `agentic-sre-demo`) with
+PodSecurity `restricted` labels; there are no cloud providers, remote backends or production
+resources. State is local and git-ignored.
+
+```bash
+cd infrastructure/terraform
+terraform init
+terraform fmt -check -recursive
+terraform validate
+terraform plan           # observed: No changes after importing/applying the existing namespaces
+cd ../.. && make terraform-check
+```
+
+Never run `terraform destroy` against shared state without explicit approval; the configuration
+has no destructive apply steps beyond namespace management.
+
+### Ansible (`automation/ansible`)
+
+Read-only local readiness playbook (`site.yml`, inventory only `localhost` with
+`ansible_connection=local`). It checks Docker, the Compose services (postgres, redis, api), API
+readiness, the `kind-agentic-sre` context/node readiness, Helm lint and Terraform formatting.
+
+```bash
+cd automation/ansible
+ansible-playbook -i inventory/hosts.ini site.yml --syntax-check
+ansible-playbook -i inventory/hosts.ini site.yml   # observed 2026-12-29: ok=14 changed=0 failed=0
+cd ../.. && make ansible-check
+```
+
+### Ollama and Jenkins Compose profiles
+
+- `ollama` (`127.0.0.1:11434`): containerised `ollama/ollama:latest` with the `llama3.2:1b`
+  model; the Compose API uses `http://ollama:11434`, `AGENTIC_SRE_OLLAMA_NUM_THREADS=2` and a
+  300-second/0-retry local model budget. Live investigations against the running API completed
+  with `provider: "ollama"`, `success: true`, valid evidence citations and confidence `0.9`
+  (observed latency 87.36 s via host API and 49.30 s via Compose API). Without the profile,
+  Ollama unavailability still falls back to the deterministic baseline as designed.
+- `jenkins` (`127.0.0.1:8088`): `agentic-sre-jenkins:local` built from `jenkins/Dockerfile`
+  with pipeline plugins, CasC, pinned scanners (`semgrep`, `gitleaks`, `trivy`, `kubeconform`,
+  `pip-audit`), Docker CLI and a snapshot of the shared library. The job `agentic-sre-pipeline`
+  checks out the repository mounted at `/source` and executes the real `Jenkinsfile`. See
+  [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §3 for the local sandbox workflow and limits.
+
+### Monitoring (Prometheus + Grafana, verified 2026-12-29)
+
+The optional `monitoring` profile starts a full local observability stack: Prometheus
+(`127.0.0.1:9090`), Grafana (`127.0.0.1:3000`), Alertmanager (`127.0.0.1:9093`), a node
+exporter (`127.0.0.1:9100`) and Postgres/Redis exporters reached over the Compose network.
+Prometheus scrapes the API's existing `/metrics` endpoint (Prometheus text exposition) with
+the documented local dev bearer token, loads the alert rules in
+`infrastructure/monitoring/rules.yml`, and ships firing alerts to Alertmanager — whose
+default receiver is a local "null" receiver, so **no notification leaves this machine**.
+Grafana has a provisioned Prometheus datasource and two dashboards: `Agentic SRE — Local
+overview` and `Agentic SRE — Infrastructure & alerts`.
+
+```bash
+docker compose --profile monitoring up -d      # or: make monitoring-up
+curl -sS http://127.0.0.1:9090/api/v1/query?query=up
+curl -sS http://127.0.0.1:9093/api/v2/alerts
+curl -sS http://127.0.0.1:3000/api/health
+# Grafana UI: http://127.0.0.1:3000  (admin / local-grafana-admin-password by default)
+# Alertmanager UI: http://127.0.0.1:9093
+```
+
+Observed 2026-12-29: all 5 scrape targets (`agentic-sre-api`, `alertmanager`,
+`node-exporter`, `postgres-exporter`, `redis-exporter`) reported `health=up`; the 6 rules in
+`rules.yml` loaded and evaluated; `redis_up`, `pg_up` and `node_memory_MemAvailable_bytes`
+returned samples. The alerting path was exercised end-to-end: stopping the API container
+turned `AgenticSREApiTargetDown` pending → firing in Prometheus, the alert appeared in the
+Alertmanager API, and it was removed after the API restarted. Grafana
+`/api/health` returned `database: ok`, version `11.2.0`, and both dashboards were
+provisioned. The stack is local-only: no remote_write/remote_read, loopback-only host ports,
+and TSDB/alert state in named Docker volumes. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §9.
+
 ## CI
 
 `Jenkinsfile` and `jenkins/shared-library/vars/` define Python quality checks, image build/scan
-and manifest validation. `scripts/validate_jenkinsfile.py` performs static validation; no Jenkins
-controller was available locally, so pipeline execution on Jenkins remains unverified. See
+and manifest validation. Local static validation remains available:
+
+```bash
+.venv/bin/python scripts/validate_jenkinsfile.py Jenkinsfile
+```
+
+The optional local Jenkins sandbox (`docker compose --profile jenkins up --build -d jenkins`)
+executes the same `Jenkinsfile` end to end against the mounted checkout; the observed local build
+is recorded in [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md). The container is loopback-only,
+uses the host Docker socket for image builds/scans and is not a production CI service. See
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ## Repository layout
@@ -188,8 +324,10 @@ src/agentic_sre/
   workflow/       lifecycle orchestration service used by API, demo and tests
   audit.py        SHA-256 hash-chained audit trail
 tests/            unit, API, integration (migrations/manifests), policy, execution, recovery, E2E
-infrastructure/   Kubernetes base manifests (namespaces, RBAC, API/PVC) and demo workloads
-jenkins/          Jenkins shared-library steps
+infrastructure/   Kubernetes base manifests, Helm chart (helm/agentic-sre), local Terraform and
+                  local-only monitoring/ (Prometheus config + Grafana provisioning/dashboards)
+automation/ansible/  Read-only local readiness playbook and loopback-only inventory
+jenkins/          Jenkins shared-library steps, local sandbox Dockerfile and JCasC
 scripts/          kind demo runner and Jenkinsfile static validator
 dashboard/        Dashboard HTML copy
 demonstration.py  13-scenario positive/negative demonstration
@@ -231,9 +369,16 @@ docs/             architecture, security, deployment, demo/E2E, review and accep
 - Deterministic policy and approval validation control execution; LLM output never directly
   authorizes or performs remediation, and Kubernetes mutations are limited to allowlisted typed
   actions in `AGENTIC_SRE_ALLOWED_NAMESPACES`.
-- No local Ollama daemon is available; Ollama unavailability/fallback is tested, success paths use
-  the deterministic fake provider.
-- No Jenkins server is installed; the pipeline was structurally validated only.
+- No host Ollama daemon is installed; the optional `ollama` Compose profile provides a
+  containerised local model server. When it is not running, Ollama unavailability/fallback is
+  tested and success paths still exercise the deterministic fake provider (and now live Ollama
+  through the optional profile).
+- The Jenkins controller is a local-only Compose sandbox (`127.0.0.1:8088`), not a production CI
+  system; static validation (`scripts/validate_jenkinsfile.py`) also remains part of the gates.
+- Prometheus + Grafana + Alertmanager + node/Postgres/Redis exporters exist only as the
+  optional local `monitoring` Compose profile (loopback ports, local TSDB, no
+  remote_write/remote_read, Alertmanager default receiver sends nothing off-machine); they are
+  not deployed to any cluster and are not a production observability backend.
 - `trivy image` reports base-image OS CVEs with no fixed versions and a setuptools finding that
   `pip show setuptools` confirms is not installed in the runtime image; see
   [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md) for the full scan record and residual risk.

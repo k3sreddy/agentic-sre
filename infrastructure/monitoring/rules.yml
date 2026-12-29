@@ -1,0 +1,72 @@
+# Local-only Prometheus alerting rules for the Agentic SRE monitoring stack.
+#
+# Scope: evaluates against metrics scraped from the local Compose network only.
+# Alertmanager routes everything to a local "null" receiver (see alertmanager.yml):
+# alerts are visible in the Prometheus/Alertmanager UIs but are never sent to any
+# external notification service. Replace the receiver to deliver notifications.
+#
+# Observed 2026-12-29: loaded by Prometheus (rule_files) and evaluated every 15 s.
+
+groups:
+  - name: agentic-sre-api
+    interval: 15s
+    rules:
+      - alert: AgenticSREApiTargetDown
+        expr: up{job="agentic-sre-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Agentic SRE API scrape target is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }}/metrics for more than 1 minute."
+
+      - alert: AgenticSREApiHighErrorRate
+        expr: >
+          sum(rate(agentic_sre_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(agentic_sre_http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API 5xx error rate above 5%"
+          description: "5xx share of HTTP requests is {{ $value | humanizePercentage }} over 5 minutes."
+
+      - alert: AgenticSREAuditChainInvalid
+        expr: agentic_sre_audit_chain_valid == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit hash chain verification failed"
+          description: "The audit chain gauge reports an invalid chain on {{ $labels.instance }}."
+
+  - name: agentic-sre-infra
+    interval: 15s
+    rules:
+      - alert: AgenticSREMonitoringTargetDown
+        expr: up{job=~"node-exporter|postgres-exporter|redis-exporter|alertmanager"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring component scrape target is down"
+          description: "Job {{ $labels.job }} on {{ $labels.instance }} has been down for 2 minutes."
+
+      - alert: AgenticSRERedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is not reachable"
+          description: "redis_exporter reports redis_up=0 for {{ $labels.instance }}."
+
+      - alert: AgenticSREHighNodeMemory
+        expr: >
+          (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node memory available below 10%"
+          description: "Available memory is {{ $value | humanizePercentage }} of total on {{ $labels.instance }}."

@@ -224,6 +224,12 @@ pair; the table names in this section are authoritative for migrations (see
 | Loki | `integrations/loki/` | Read | Scoped, bounded log queries; redaction before LLM |
 | LLM | `integrations/llm/` | Outbound | Ollama default; OpenAI-compatible adapter; schema validation and fallback |
 
+Note: `integrations/prometheus/` and `integrations/alertmanager/` remain planned in-code clients
+(both packages are still empty placeholders). What exists today is external to the application:
+the optional local Compose `monitoring` profile (Prometheus, Grafana, Alertmanager, node/Postgres/
+Redis exporters) *consumes* the API's `/metrics` endpoint — see `docs/ARCHITECTURE_DEEP_DIVE.md`
+"Observability" and `docs/DEPLOYMENT.md` §9.
+
 ## Reliability and observability direction
 
 - Liveness reports process health; readiness checks only dependencies required to serve. A dependency

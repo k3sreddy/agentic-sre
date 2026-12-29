@@ -41,6 +41,10 @@ executed **2026-12-28**; outputs are labelled **observed** (captured live) or
 | 16 | `crash-demo` pod in CrashLoopBackOff | §16 |
 | 17 | API will not start / 503 on protected endpoints | §17 |
 | 18 | `POST /plans/{id}/approval-requests` returns 409 | §18 |
+| 19 | Ollama profile investigation times out or is very slow (CPU-only) | §19 |
+| 20 | `helm install`/server dry-run rejects existing namespaces | §20 |
+| 21 | Local Jenkins sandbox build failures (checkout, Python import, path) | §21 |
+| 22 | Prometheus target `down` or Grafana dashboard has no data (incl. exporter/rule/node-exporter issues) | §22 |
 
 ---
 
@@ -252,28 +256,39 @@ kubectl --context kind-agentic-sre get namespaces
   `scripts/run_kind_demo.sh` does (`kubectl --context "${CONTEXT}" …`). **Never** delete,
   drain or mutate `ai-autonomy-demo`; recovery for this stack never requires touching it.
 
-## §10 — Ollama connection refused during investigations (EXPECTED, not a failure)
+## §10 — Ollama connection refused during investigations (EXPECTED when profile is not running)
 
 - **Symptom:** `POST …/investigate` succeeds (201) but the investigation has
   `success: false`, `error_type: "provider_unavailable"` (or similar), `provider` recorded,
   `hypothesis` equal to the deterministic `baseline_hypothesis`, low/zero confidence.
-  API logs may show connection-refused errors to `http://127.0.0.1:11434` (or
-  `host.docker.internal:11434` in Compose).
+  API logs may show connection-refused errors to `http://127.0.0.1:11434` (host) or
+  `http://ollama:11434` (Compose API when the `ollama` profile is not started).
 - **Diagnostic (expected):**
 
 ```bash
-curl -sS http://127.0.0.1:11434/api/tags   # refused locally: no Ollama daemon installed
+curl -sS http://127.0.0.1:11434/api/tags   # refused when the optional profile is not running
+docker compose --profile ollama ps          # shows the ollama service only when started
 ```
 
-- **Root cause:** **no local Ollama binary/daemon exists in this environment** — verified
-  in the live walkthrough (2026-12-28). `AGENTIC_SRE_LLM_PROVIDER` defaults to `ollama`;
-  on provider failure the investigation layer falls back to a deterministic baseline so
-  policy evaluation stays safe (by design: LLM output never authorizes remediation).
-- **Fix:** none required — this fallback is expected and is covered by tests
-  (`tests/unit/test_llm.py`) and by the demo's negative scenarios. To exercise the success
-  path deterministically, set `AGENTIC_SRE_LLM_PROVIDER=fake` (or `none`) in local `.env`
-  (documented in `.env.example`). Treat an investigation as failed only if even the
-  deterministic baseline is missing.
+- **Root cause:** the optional `ollama` Compose profile (`docker compose --profile ollama up -d
+  ollama`, `127.0.0.1:11434`) is not running. There is still no host Ollama binary in this
+  environment. `AGENTIC_SRE_LLM_PROVIDER` defaults to `ollama`; on provider failure the
+  investigation layer falls back to a deterministic baseline so policy evaluation stays safe
+  (by design: LLM output never authorizes remediation). **(observed 2026-12-29)** with the
+  profile running and `llama3.2:1b` pulled, live investigations returned `success: true`,
+  `provider: "ollama"`, confidence `0.9` and valid citations (87.36 s host / 49.30 s Compose).
+- **Fix:** none required for fallback — it is expected and covered by tests
+  (`tests/unit/test_llm.py`) and the demo's negative scenarios. To exercise the live local
+  success path, start the profile and pull the model:
+
+```bash
+docker compose --profile ollama up -d ollama
+docker compose exec ollama ollama pull llama3.2:1b
+```
+
+  To keep deterministic offline behavior instead, set `AGENTIC_SRE_LLM_PROVIDER=fake` (or
+  `none`) in local `.env` (documented in `.env.example`). Treat an investigation as failed only
+  if even the deterministic baseline is missing.
 
 ## §11 — Coverage gate failure
 
@@ -466,6 +481,113 @@ curl -sS -H 'Authorization: Bearer local-dev-viewer-token' \
 - **Fix:** for a fresh decision cycle, evaluate policy again to create a new plan
   (`POST /api/v1/incidents/{id}/evaluate-policy`); never edit stored plans — hash
   re-verification runs again at approval and execution time.
+
+## §19 — Ollama profile investigation times out or is very slow (CPU-only)
+
+- **Symptom:** live `/api/v1/incidents/{id}/investigate` with `provider: "ollama"` takes tens of
+  seconds or returns `provider_timeout`/baseline fallback; Ollama logs show high load time.
+- **Diagnostic (expected; observed 2026-12-29):**
+
+```bash
+docker stats --no-stream agentic-sre-ollama-1   # CPU-quota limited (2.0 CPUs, 4 GB)
+docker compose logs --tail 50 ollama
+docker compose exec ollama ollama ps            # llama3.2:1b loaded, CPU only (no GPU)
+```
+
+- **Root cause:** Docker Desktop on macOS has no GPU passthrough, and Ollama's default thread
+  count under the 2-CPU container quota was catastrophically slow (~0.23 tok/s observed);
+  initial model load on a memory-pressured host is also slow. The app defaults
+  (`llm_timeout_seconds=20`, `llm_max_retries=1`) were tuned for fast/mocked providers.
+- **Fix:** the Compose API defaults to `AGENTIC_SRE_OLLAMA_MODEL=llama3.2:1b`,
+  `AGENTIC_SRE_OLLAMA_NUM_THREADS=2` (emitted as Ollama `options.num_thread`),
+  `AGENTIC_SRE_LLM_TIMEOUT_SECONDS=300` and `AGENTIC_SRE_LLM_MAX_RETRIES=0`. Observed local
+  investigations completed in 49–87 s. For faster tests use the `fake` provider; do not raise
+  retries for slow CPU inference. `qwen2.5:0.5b` was also pulled but is not the configured model.
+
+## §20 — `helm install`/server dry-run rejects pre-existing namespaces
+
+- **Symptom:** `helm template`/`helm lint` succeed, but `helm install` or `kubectl apply
+  --dry-run=server` on rendered output fails with a namespace ownership/label error for
+  `agentic-sre-system` or `agentic-sre-demo`.
+- **Root cause:** those namespaces were created by `infrastructure/kubernetes/base/namespace.yaml`
+  (or the kind demo script), not by the Helm release, so they lack
+  `meta.helm.sh/release-name`/`release-namespace` metadata and the
+  `app.kubernetes.io/managed-by=Helm` label.
+- **Fix:** use `helm template` or `kubectl apply --dry-run=client` for validation on the existing
+  cluster, or install into a fresh cluster/namespace. Do not delete the existing namespaces just
+  to satisfy Helm ownership locally. `helm lint --strict infrastructure/helm/agentic-sre` (0
+  failures) and `make helm-lint` remain the verification gates.
+
+## §21 — Local Jenkins sandbox build failures (checkout, imports, path)
+
+- **Symptom:** build fails in `Checkout` with `file://` blocked, or pytest collection fails with
+  `ModuleNotFoundError: No module named 'tests'`, or Jenkinsfile steps cannot see local files.
+- **Diagnostic:**
+
+```bash
+docker compose --profile jenkins logs --tail 100 jenkins
+# authenticated build console:
+# curl -sS -u admin:$JENKINS_ADMIN_PASSWORD http://127.0.0.1:8088/job/agentic-sre-pipeline/lastBuild/consoleText
+```
+
+- **Root cause and fix (all observed 2026-12-29):**
+  - The job checks out `file:///source`; the sandbox sets
+    `ALLOW_LOCAL_CHECKOUT=true` in `jenkins/Dockerfile`. A `file://` repo must be a Git
+    repository — uncommitted working-tree changes are not in the checkout unless committed or
+    mounted as a temporary snapshot repository (as done for the local verification).
+  - pytest collection needed the repository root on `sys.path`; `pyproject.toml` now sets
+    `pythonpath = ["."]` under `[tool.pytest.ini_options]`.
+  - `Jenkinsfile` and the JCasC job intentionally use local-only paths (`/source`); they are not
+    intended for a hosted CI system without adaptation.
+- **Safety:** the sandbox is loopback-only (`127.0.0.1:8088`), uses the host Docker socket for
+  image build/scan, and keeps the default local admin password only for local use.
+
+## §22 — Prometheus target `down` or Grafana dashboard has no data
+
+- **Symptom:** Prometheus `/api/v1/targets` shows a job (e.g. `agentic-sre-api`, `node-exporter`)
+  with `health=down` and a `lastError`, or Grafana panels show "No data" even though
+  `/api/health` is `ok`.
+- **Diagnostic:**
+
+```bash
+docker compose --profile monitoring ps
+docker compose logs --tail 50 prometheus grafana alertmanager
+curl -sS http://127.0.0.1:9090/api/v1/targets | python3 -m json.tool | grep -E 'health|lastError'
+curl -sS http://127.0.0.1:9090/api/v1/rules | python3 -m json.tool | grep -E '"name"|"state"'
+curl -sS -H "Authorization: Bearer local-dev-viewer-token" http://127.0.0.1:8000/metrics | head
+```
+
+- **Root cause and fix (all expected, not failures):**
+  - The API is not running → start the stack (`docker compose up -d`) or ensure `api` is healthy;
+    Prometheus marks the target `down` until it can scrape, and `AgenticSREApiTargetDown` fires
+    after 1 minute (visible in `http://127.0.0.1:9090/alerts` and the Alertmanager UI).
+  - Dev tokens disabled or a non-read token in `infrastructure/monitoring/metrics-token` → `/metrics`
+    returns 401/403 and the target goes `down`. The mounted token must be a documented local dev
+    read token (`local-dev-viewer-token`); never put a production credential there.
+  - An exporter container exited (e.g. Postgres/Redis not healthy) →
+    `docker compose logs postgres-exporter redis-exporter`; the exporters depend on `postgres`/
+    `redis` being healthy, so fix the data store first. `AgenticSREMonitoringTargetDown` and
+    `AgenticSRERedisDown` cover these cases.
+  - **node-exporter fails with `path / is mounted on / but it is not a shared or slave mount`:**
+    Docker Desktop rejects a `/` rootfs bind mount. The Compose file therefore mounts only
+    `/proc` and `/sys` read-only; do not re-add `/:/host:ro,rslave` on Docker Desktop. Its
+    metrics describe the Linux VM, not macOS.
+  - Rules not loaded → `docker compose logs prometheus` shows rule parse errors; validate the
+    rule file with
+    `docker run --rm -v "$PWD/infrastructure/monitoring/rules.yml:/etc/prometheus/rules.yml:ro"
+    --entrypoint promtool prom/prometheus:v2.53.0 check rules /etc/prometheus/rules.yml`.
+  - Alertmanager config rejected → `docker compose logs alertmanager`; validate with
+    `docker run --rm -v "$PWD/infrastructure/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"
+    --entrypoint amtool prom/alertmanager:v0.27.0 check-config /etc/alertmanager/alertmanager.yml`.
+  - Grafana datasource missing → confirm `infrastructure/monitoring/grafana/provisioning/` is
+    mounted (it is a read-only bind in `docker-compose.yml`); `GET /api/datasources` should list
+    `Prometheus`.
+  - Dashboard empty right after startup → the scrape interval is 15 s and panels use `rate(...[5m])`;
+    wait a few minutes (or widen the time range) before concluding there is no data.
+- **Safety:** the stack is loopback-only with local TSDB; no `remote_write`/`remote_read`, and
+  Alertmanager's default `local-null` receiver has no integrations, so no alert notification
+  leaves this machine. Never mount a production bearer token or point Prometheus at non-local
+  targets for this profile; adding a real notification receiver is a deliberate operator change.
 
 ---
 

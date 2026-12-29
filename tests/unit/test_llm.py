@@ -202,7 +202,26 @@ def test_ollama_provider_success_with_mocked_http(monkeypatch: pytest.MonkeyPatc
     assert captured["json"]["model"] == "llama3.2:1b"
     assert captured["json"]["stream"] is False
     assert captured["json"]["format"] == "json"
+    assert "options" not in captured["json"]
     assert captured["timeout"] == 3.0
+
+
+def test_ollama_provider_passes_num_threads_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_post(url: str, json: dict[str, Any], timeout: float) -> httpx.Response:
+        captured["json"] = json
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"message": {"content": '{"ok": true}'}},
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = OllamaProvider("http://localhost:11434", "llama3.2:1b", num_threads=2)
+    assert provider.complete([{"role": "user", "content": "hi"}]) == '{"ok": true}'
+    assert captured["json"]["options"] == {"num_thread": 2}
+    assert provider.num_threads == 2
 
 
 def test_ollama_provider_retries_5xx_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,5 +326,13 @@ def test_build_provider_selection_and_unknown() -> None:
     assert isinstance(ollama, OllamaProvider)
     assert ollama.base_url == "http://127.0.0.1:11434"
     assert ollama.max_retries == 0
+    assert ollama.num_threads is None
     with pytest.raises(ValueError, match="Unknown LLM provider"):
         build_provider("remote", Cfg())
+
+    class ThreadedCfg(Cfg):
+        ollama_num_threads = 2
+
+    threaded = build_provider("ollama", ThreadedCfg())
+    assert isinstance(threaded, OllamaProvider)
+    assert threaded.num_threads == 2

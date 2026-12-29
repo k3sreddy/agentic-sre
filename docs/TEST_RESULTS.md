@@ -1,7 +1,8 @@
 # Test Results
 
-**Last verified:** 2026-12-28 (independent completion audit)  
-**Scope:** Project foundation + Stages 1–9 (full tree)
+**Last verified:** 2026-12-29 (full validation re-run)  
+**Scope:** Project foundation + Stages 1–9 plus local-only platform components
+(Ollama, Helm, Terraform, Ansible, Jenkins); historical Phase 1 blocker resolved.
 
 > Historical Phase 1 verification (2026-12-26) is preserved at the bottom of this file under
 > "Historical record"; its blocker (empty git repository) is resolved.
@@ -18,20 +19,27 @@
 | Docker Compose | v5.3.0 |
 | Docker resources | 8 CPU, 8 GB RAM |
 | Kubernetes | kind cluster `kind-agentic-sre` (namespace `agentic-sre-demo`) used for the demo and gated E2E tests; the unrelated `ai-autonomy-demo` cluster is never touched |
+| Local platform services (Compose optional profiles) | ollama on `127.0.0.1:11434`; jenkins on `127.0.0.1:8088` |
 
-## Quality gate results (2026-12-28 completion audit)
+## Quality gate results (2026-12-29 full validation re-run)
 
 | Command | Result |
 |---|---|
-| `poetry run ruff check .` | Passed (71 files) |
-| `poetry run ruff format --check .` | Passed (71 files) |
-| `poetry run mypy src` | Passed — no issues in 51 source files |
-| `poetry run pytest` | **246/246 passed**, **92.63% coverage** (gate ≥90%) |
-| `semgrep scan --config p/python ...` | 0 findings |
-| `gitleaks detect ...` | No leaks |
-| `trivy config ...` | 0 misconfigurations |
-| `trivy fs ...` (poetry.lock) | 0 findings |
-| Jenkinsfile validation | `scripts/validate_jenkinsfile.py` passed — 14 stages, **static validation only** (no Jenkins server exists) |
+| `.venv/bin/ruff check .` | Passed (108 files) |
+| `.venv/bin/ruff format --check .` | Passed (108 files) |
+| `.venv/bin/mypy src` | Passed — no issues in 51 source files |
+| `.venv/bin/python -m pytest -q` (gated full run) | **268/268 passed**, **92.65% coverage** (gate ≥90%; 92.71% on an identical rerun — coverage of a few conditional E2E branches varies by run) |
+| `semgrep scan --config p/python src` | 0 findings (151 rules, 51 files) |
+| `gitleaks detect --no-git --redact --source .` | No leaks |
+| `trivy config --severity HIGH,CRITICAL infrastructure` | 0 misconfigurations |
+| `trivy fs --severity HIGH,CRITICAL --scanners vuln .` | 0 findings (poetry.lock) |
+| `.venv/bin/pip-audit --desc on` | No known vulnerabilities found |
+| `.venv/bin/python scripts/validate_jenkinsfile.py Jenkinsfile` | Passed — Jenkinsfile validation passed |
+| `helm lint --strict infrastructure/helm/agentic-sre` | 1 chart linted, 0 failures (1 informational icon) |
+| `helm template agentic-sre infrastructure/helm/agentic-sre` | 14 rendered resources |
+| `cd infrastructure/terraform && terraform fmt -check -recursive && terraform validate && terraform plan` | Clean; `No changes` |
+| `cd automation/ansible && ansible-playbook -i inventory/hosts.ini site.yml` | ok=14 changed=0 failed=0 |
+| Local Jenkins build 5 (`agentic-sre-pipeline`) | **SUCCESS** |
 
 ### Test execution model (important wording nuance)
 
@@ -39,12 +47,17 @@
 - With `AGENTIC_SRE_TEST_POSTGRES_URL` set, 1 additional integration test —
   `tests/integration/test_migrations.py::test_postgres_migrations_and_append_only_audit_trigger` —
   runs against **live PostgreSQL**.
-- Honest wording: **"246/246 (245 SQLite suite + 1 PostgreSQL integration test executed)"**.
+- Honest wording: **"268/268 (245 SQLite suite + 1 PostgreSQL integration test + 22 additional
+  unit/integration tests added in the 2026-12-29 verification)"**.
 - PostgreSQL is additionally proven live via the Docker Compose stack HTTP evidence
   (`/health/ready` → `database ok`, `redis ok`).
 - Kind E2E tests (3, in `tests/e2e/test_kind_e2e.py`) are gated behind
   `AGENTIC_SRE_RUN_KIND_E2E=1` and run against `kind-agentic-sre`; the completion audit records
   them as executed.
+- **Observed timing note:** one full-suite run on 2026-12-29 initially reported a transient
+  timing failure in
+  `test_unhealthy_crash_demo_is_not_marked_recovered`; isolated rerun and subsequent full rerun
+  both passed. No code change was required.
 
 Reproduction of the full gated run:
 
@@ -57,30 +70,28 @@ AGENTIC_SRE_TEST_POSTGRES_URL="postgresql+psycopg://agentic_sre:agentic_sre_loca
 ## Test inventory (files)
 
 ```text
-tests/api/test_auth.py
-tests/api/test_health.py
-tests/api/test_regressions.py
-tests/api/test_workflow_api.py
-tests/e2e/test_kind_e2e.py            (3 tests; gated behind AGENTIC_SRE_RUN_KIND_E2E=1)
-tests/execution/test_executor.py
-tests/integration/test_manifests.py
-tests/integration/test_migrations.py  (4 tests; 1 gated behind AGENTIC_SRE_TEST_POSTGRES_URL)
-tests/policy/test_policy.py
-tests/recovery/test_recovery.py
-tests/security/test_request_context.py
-tests/unit/test_audit.py
-tests/unit/test_config.py
-tests/unit/test_llm.py
-tests/unit/test_logging.py
-tests/unit/test_metrics.py
-tests/unit/test_redaction.py
-tests/unit/test_security.py
+tests/api/test_auth.py                  (22)
+tests/api/test_health.py                (6)
+tests/api/test_regressions.py           (3)
+tests/api/test_workflow_api.py          (26)
+tests/e2e/test_kind_e2e.py              (3; gated behind AGENTIC_SRE_RUN_KIND_E2E=1)
+tests/execution/test_executor.py        (27)
+tests/integration/test_manifests.py     (16; Helm/Compose/Terraform/Ansible/Jenkins/Prometheus+Grafana+Alertmanager/exporters)
+tests/integration/test_migrations.py    (4; 1 gated behind AGENTIC_SRE_TEST_POSTGRES_URL)
+tests/policy/test_policy.py             (55)
+tests/recovery/test_recovery.py         (20)
+tests/security/test_request_context.py  (4)
+tests/unit/test_audit.py                (5)
+tests/unit/test_config.py               (9; incl. ollama_num_threads)
+tests/unit/test_llm.py                  (23; Ollama num_thread + provider selection)
+tests/unit/test_logging.py              (2)
+tests/unit/test_metrics.py              (4)
+tests/unit/test_redaction.py            (19)
+tests/unit/test_security.py             (20)
 ```
 
-The audit total is **246 collected tests**. A per-file collected-count breakdown for the
-2026-12-28 run was not re-derived during this documentation refresh and is therefore not claimed
-(per-file counts from the earlier 2026-12-27 run are preserved in
-[DEMO_AND_E2E.md](DEMO_AND_E2E.md) and are historical).
+Collected total: **268** across 18 files (verified 2026-12-29). Several files use parametrization,
+so function counts are lower than test counts.
 
 ## Demonstration and E2E
 
@@ -95,8 +106,64 @@ The audit total is **246 collected tests**. A per-file collected-count breakdown
 | Check | Result |
 |---|---|
 | `docker compose config --quiet` | Passed |
-| Services | `api`, `postgres`, `redis` all report **healthy** |
-| `GET /health/ready` | `200 OK` with `database ok`, `redis ok` |
+| Services | `api`, `postgres`, `redis`, `ollama`, `jenkins` all report **healthy** |
+| `GET /health/ready` (port 8000) | `200 OK` with `database ok`, `redis ok` |
+| `GET /health/ready` via host API (port 8001, Ollama env) | `200 OK` |
+| Jenkins `GET /login` (port 8088) | `200 OK` (JCasC job `agentic-sre-pipeline` present) |
+
+## Live Ollama investigation results (2026-12-29)
+
+Saved artifacts:
+- `/private/var/folders/9j/70_bk0y56597jl_146w8w3r80000gn/T/opencode/ollama_investigation.json`
+  (host API 8001, incident `ollama-live-20261229-004214`):
+  `success: true`, `provider: ollama`, `model_name: llama3.2:1b`, confidence `0.9`, 3 valid
+  citations, latency `87.36 s`.
+- `/private/var/folders/9j/70_bk0y56597jl_146w8w3r80000gn/T/opencode/ollama_investigation_compose.json`
+  (Compose API 8000 → `ollama` service): `success: true`, confidence `0.9`, valid citations,
+  latency `49.30 s`.
+- `qwen2.5:0.5b` was pulled but not used; `llama3.2:1b` is the configured model.
+
+## Local Jenkins sandbox build result (2026-12-29)
+
+Build 5 of job `agentic-sre-pipeline` (controller on `127.0.0.1:8088`, real `Jenkinsfile`,
+checkout from mounted snapshot `7e65f2e`/`8d9c678` at `/source`): **SUCCESS**.
+Stages all passed: checkout, install dependencies, lint/format, type check, unit/API tests
+(245 passed), database integration tests (16 passed, 2 skipped), SAST semgrep (0 findings),
+secret scan gitleaks (no leaks), dependency scan pip-audit (no known vulns), image build,
+container scan trivy (clean), manifest validation kubeconform (14/14 valid) + Jenkinsfile
+validation passed, optional kind integration skipped (`RUN_KIND_INTEGRATION=false`).
+Note: `/source` checkout clones committed HEAD `0984000`, so uncommitted new changes are not in
+a normal job run unless a local snapshot repository is mounted (as done for the verification).
+
+## Local monitoring stack verification (2026-12-29)
+
+`docker compose --profile monitoring up -d` (Prometheus `127.0.0.1:9090`, Grafana
+`127.0.0.1:3000`, Alertmanager `127.0.0.1:9093`, node exporter `127.0.0.1:9100`, plus
+Compose-network Postgres/Redis exporters) was started against the running API:
+
+| Check | Result |
+|---|---|
+| `docker compose ps` | `prometheus`, `grafana`, `alertmanager` **healthy**; `node-exporter`, `postgres-exporter`, `redis-exporter` running; `prometheus_data`/`grafana_data`/`alertmanager_data` volumes created |
+| Prometheus `/-/healthy` | `200` |
+| Prometheus `/api/v1/targets` | all 5 jobs `health=up`, no `lastError`: `agentic-sre-api`, `alertmanager`, `node-exporter`, `postgres-exporter`, `redis-exporter` |
+| Prometheus `/api/v1/rules` | both groups (`agentic-sre-api`, `agentic-sre-infra`) loaded; 6 rules, all `inactive` (healthy) |
+| Prometheus `query=up` | 5 series all `= 1` |
+| Prometheus `query=agentic_sre_http_requests_total` | 6 series with `method`/`path`/`status` labels (e.g. `GET /health/ready 200`, `GET /health 200`) |
+| Prometheus `query=redis_up` / `pg_up` | both `= 1` (exporters reachable) |
+| Prometheus `query=node_memory_MemAvailable_bytes` | sample present (Docker Desktop VM) |
+| `amtool check-config alertmanager.yml` | `SUCCESS` (1 route, 1 inhibit rule, 1 receiver) |
+| **End-to-end alert exercise** | `docker compose stop api` → `AgenticSREApiTargetDown` `pending` → `firing`; alert present in Alertmanager `/api/v2/alerts` (state `active`); `docker compose start api` → target back `up` → alert **resolved and removed** from Alertmanager |
+| Grafana `/api/health` | `database: ok`, version `11.2.0` |
+| Grafana `/api/datasources` | `Prometheus` → `http://prometheus:9090` |
+| Grafana `/api/search` | folder `Agentic SRE`; dashboards `Agentic SRE — Local overview` and `Agentic SRE — Infrastructure & alerts` |
+
+Config/asset assertions are covered by
+`tests/integration/test_manifests.py::test_monitoring_profile_is_local_only_and_scrapes_api_metrics`
+and `tests/integration/test_manifests.py::test_monitoring_alerting_and_exporters_are_local_only`.
+
+Note: node-exporter reports the Docker Desktop **Linux VM**, not macOS host metrics, and mounts
+`/proc` and `/sys` read-only — a `/` rootfs bind mount is rejected by Docker Desktop
+(`path / is mounted on / but it is not a shared or slave mount`) and was therefore omitted.
 
 ## Independent review outcomes (2026-12-28)
 

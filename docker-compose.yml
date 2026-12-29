@@ -54,7 +54,16 @@ services:
       AGENTIC_SRE_AUTO_CREATE_SCHEMA: "false"
       AGENTIC_SRE_ALLOWED_NAMESPACES: agentic-sre-demo
       AGENTIC_SRE_LLM_PROVIDER: ${AGENTIC_SRE_LLM_PROVIDER:-ollama}
-      AGENTIC_SRE_OLLAMA_BASE_URL: ${AGENTIC_SRE_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      # With the optional compose `ollama` profile, the model server is the
+      # `ollama` service on the compose network. Override with
+      # http://host.docker.internal:11434 if using a host-installed Ollama.
+      AGENTIC_SRE_OLLAMA_BASE_URL: ${AGENTIC_SRE_OLLAMA_BASE_URL:-http://ollama:11434}
+      AGENTIC_SRE_OLLAMA_MODEL: ${AGENTIC_SRE_OLLAMA_MODEL:-llama3.2:1b}
+      # CPU-only local inference is slower than a GPU/daemon deployment; allow the
+      # full local model load/generation budget and match the Ollama CPU quota.
+      AGENTIC_SRE_OLLAMA_NUM_THREADS: ${AGENTIC_SRE_OLLAMA_NUM_THREADS:-2}
+      AGENTIC_SRE_LLM_TIMEOUT_SECONDS: ${AGENTIC_SRE_LLM_TIMEOUT_SECONDS:-300}
+      AGENTIC_SRE_LLM_MAX_RETRIES: ${AGENTIC_SRE_LLM_MAX_RETRIES:-0}
       AGENTIC_SRE_DEV_TOKENS_ENABLED: "true"
       # Local demo only: API listens on 0.0.0.0 inside the container; host port is 127.0.0.1.
       AGENTIC_SRE_ALLOW_DEV_TOKENS_ON_NON_LOOPBACK: "true"
@@ -93,5 +102,201 @@ services:
           cpus: "0.50"
           memory: 384M
 
+  # Optional local model server (profile: ollama). Keeps the default API stack
+  # unchanged while enabling live Ollama investigation on loopback.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    ports:
+      - "127.0.0.1:${AGENTIC_SRE_OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4G
+
+  # Optional local Jenkins sandbox (profile: jenkins): runs the real Jenkinsfile
+  # against a read-only mount of this checkout. Loopback-only, no prod credentials.
+  jenkins:
+    build:
+      context: ./jenkins
+      dockerfile: Dockerfile
+    image: agentic-sre-jenkins:local
+    profiles: ["jenkins"]
+    environment:
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-local-jenkins-admin-password}
+    ports:
+      - "127.0.0.1:${AGENTIC_SRE_JENKINS_PORT:-8088}:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/source:ro
+    group_add:
+      - "0"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/login || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+  # Optional local monitoring stack (profile: monitoring): Prometheus scrapes the
+  # API /metrics endpoint on the Compose network with the local dev bearer token,
+  # and Grafana serves a provisioned dashboard. Both are loopback-only, use only
+  # local storage, and keep no external scrape/remote-write targets.
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    profiles: ["monitoring"]
+    ports:
+      - "127.0.0.1:${AGENTIC_SRE_PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus_data:/prometheus
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/rules.yml:/etc/prometheus/rules.yml:ro
+      - ./infrastructure/monitoring/metrics-token:/run/secrets/agentic-sre/bearer_token:ro
+    depends_on:
+      alertmanager:
+        condition: service_healthy
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    profiles: ["monitoring"]
+    ports:
+      - "127.0.0.1:${AGENTIC_SRE_GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${AGENTIC_SRE_GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${AGENTIC_SRE_GRAFANA_PASSWORD:-local-grafana-admin-password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  # Alertmanager receives the rules in infrastructure/monitoring/rules.yml and
+  # routes them to a local "null" receiver: alerts are visible in its UI/API but
+  # no notification is sent anywhere off this machine.
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    profiles: ["monitoring"]
+    ports:
+      - "127.0.0.1:${AGENTIC_SRE_ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - alertmanager_data:/alertmanager
+      - ./infrastructure/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.external-url=http://127.0.0.1:9093
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+
+  # Local exporters for the Compose data stores and the Docker VM. They are
+  # scraped over the Compose network; node-exporter also exposes a loopback port
+  # for ad-hoc host inspection. Exporters themselves bind no host ports.
+  node-exporter:
+    image: prom/node-exporter:v1.8.1
+    profiles: ["monitoring"]
+    ports:
+      - "127.0.0.1:${AGENTIC_SRE_NODE_EXPORTER_PORT:-9100}:9100"
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/kubelet/.+)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    pid: host
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    profiles: ["monitoring"]
+    environment:
+      DATA_SOURCE_NAME: postgresql://${AGENTIC_SRE_PG_USER:-agentic_sre}:${AGENTIC_SRE_PG_PASSWORD:-agentic_sre_local_dev}@postgres:5432/${AGENTIC_SRE_PG_DB:-agentic_sre}?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.62.0
+    profiles: ["monitoring"]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
 volumes:
   pgdata:
+  ollama_models:
+  jenkins_home:
+  prometheus_data:
+  grafana_data:
+  alertmanager_data:

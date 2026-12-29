@@ -1,0 +1,46 @@
+# Local-demo values only. Production overrides (PostgreSQL, real auth, TLS,
+# external LLM) are intentionally out of scope for this chart.
+
+namespaces:
+  system: agentic-sre-system
+  demo: agentic-sre-demo
+
+image:
+  repository: agentic-sre-api
+  tag: local
+  pullPolicy: IfNotPresent
+
+api:
+  replicas: 1
+  serviceAccountName: agentic-sre-api
+  port: 8000
+  config:
+    AGENTIC_SRE_ENVIRONMENT: "development"
+    AGENTIC_SRE_LOG_LEVEL: "INFO"
+    AGENTIC_SRE_DATABASE_URL: "sqlite:////data/agentic-sre.db"
+    AGENTIC_SRE_AUTO_CREATE_SCHEMA: "true"
+    AGENTIC_SRE_ALLOWED_NAMESPACES: "agentic-sre-demo"
+    AGENTIC_SRE_LLM_PROVIDER: "fake"
+    AGENTIC_SRE_API_HOST: "0.0.0.0"
+    AGENTIC_SRE_API_PORT: "8000"
+  # Local disposable demo only: enables built-in development bearer tokens and
+  # explicitly acknowledges binding a non-loopback in-cluster listener.
+  devTokens:
+    enabled: true
+    allowOnNonLoopback: true
+  persistence:
+    size: 1Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+
+demoWorkloads:
+  enabled: true
+
+rbac:
+  create: true

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentic-sre-config
+  namespace: {{ include "agentic-sre.systemNamespace" . }}
+  labels:
+    {{- include "agentic-sre.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.api.config }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}

@@ -1,42 +1,61 @@
 # Project Status
 
-**Last updated:** 2026-12-28  
-**Current status:** Foundation + Stages 1–9 **implemented**; verified by the independent
-completion audit of 2026-12-28  
-**Next:** doc reconciliation (this task), M-1 redaction fix (in progress), W1–W7 backlog and
-pre-production requirements L-1/L-4/L-8
+**Last updated:** 2026-12-29  
+**Current status:** Foundation + Stages 1–9 **implemented**; local-only platform components
+(Ollama, Helm, Terraform, Ansible, Jenkins, Prometheus/Grafana/Alertmanager) verified; full
+validation gates green on 2026-12-29  
+**Next:** M-1 redaction fix (in progress), W1–W7 backlog and pre-production requirements
+L-1/L-4/L-8, optional `docs/THREAT_MODEL.md` (deferred deliverable)
 
-## Status as of 2026-12-28 (independent completion audit)
+## Status as of 2026-12-29 (verified)
 
-Foundation and Stages 1–9 are implemented in the repository. All acceptance criteria were verified
-by an independent completion audit on 2026-12-28:
+Foundation and Stages 1–9 are implemented; the 2026-12-29 verification added local-only
+platform tooling and re-ran the full validation gates:
 
 - **13/13** demo scenarios pass against kind cluster `kind-agentic-sre`
-  (`docs/demo-results.json`, generated 2026-12-28).
-- **246/246** pytest tests pass at **92.63%** coverage (gate ≥90%): 245-test SQLite suite, with 1
-  additional PostgreSQL integration test
-  (`tests/integration/test_migrations.py::test_postgres_migrations_and_append_only_audit_trigger`)
-  executed when `AGENTIC_SRE_TEST_POSTGRES_URL` is set; PostgreSQL is additionally proven live via
-  the Docker Compose stack HTTP evidence.
-- Ruff check/format clean (71 files); mypy clean (51 source files).
-- semgrep p/python: 0 findings; gitleaks: no leaks; trivy config: 0; trivy fs: 0 (poetry.lock).
-- Docker Compose: api/postgres/redis all healthy; `/health/ready` → database ok, redis ok.
-- Jenkinsfile: 14 stages, statically validated by `scripts/validate_jenkinsfile.py` (no Jenkins
-  server exists — static validation only).
+  (`docs/demo-results.json`, generated 2026-12-28; `run_kind_demo.sh` 13/13).
+- **268/268** pytest tests pass at **92.65%** coverage (gate ≥90%; 92.71% on an identical
+  rerun)
+  (full suite: `AGENTIC_SRE_RUN_KIND_E2E=1 AGENTIC_SRE_TEST_POSTGRES_URL=... pytest -q`,
+  OBSERVED 2026-12-29). Includes new `tests/integration/test_manifests.py` (16 tests covering
+  Helm, Compose profiles, Terraform, Ansible, Jenkins CasC, Prometheus/Grafana/Alertmanager and
+  exporters) and `tests/unit/test_llm.py` (23, incl. `ollama_num_threads` selection).
+- Ruff check/format clean (108 files); mypy clean (51 source files).
+- semgrep p/python: 0 findings; gitleaks: no leaks; trivy config: 0; trivy fs: 0 (poetry.lock);
+  pip-audit: no known vulnerabilities.
+- Docker Compose: api, postgres, redis, ollama, jenkins all healthy on loopback ports
+  (8000/55432/56379/11434/8088).
+- Optional `monitoring` profile (local-only): Prometheus 9090, Grafana 3000, Alertmanager 9093,
+  node exporter 9100 and Compose-network Postgres/Redis exporters — all 5 scrape targets `up`,
+  6 alert rules loaded, Alertmanager default receiver `local-null` (no integrations, nothing
+  sent off-machine), 2 provisioned dashboards; end-to-end alert exercise fired
+  `AgenticSREApiTargetDown` → Alertmanager → resolved after API restart.
+- Helm chart `infrastructure/helm/agentic-sre`: `helm lint --strict` 0 failures, 14 rendered
+  resources, client dry-run ok.
+- Terraform `infrastructure/terraform`: `terraform fmt -check` clean, `validate` Success, `plan`
+  reports **No changes** (namespaces imported/applied earlier); state git-ignored.
+- Ansible `automation/ansible`: `--syntax-check` pass; live run `ok=14 changed=0 failed=0`
+  (read-only local readiness).
+- Local Jenkins sandbox on `127.0.0.1:8088` executed the real `Jenkinsfile`: **build 5 =
+  SUCCESS** (lint+format, mypy, 245 unit/API + 16 integration tests, semgrep 0, gitleaks clean,
+  pip-audit clean, image build, trivy image clean, kubeconform 14/14 valid, Jenkinsfile
+  validation passed; optional kind stage skipped by `RUN_KIND_INTEGRATION=false`).
+- Live Ollama investigations (CPU-only, `llama3.2:1b`, `num_thread=2`, 300s/0-retry):
+  `success: true`, `provider: ollama`, confidence 0.9, valid citations — 87.36 s via host API
+  and 49.30 s via Compose API.
 - Five independent reviews completed and accepted with findings (no BLOCKERs): QA APPROVE;
   Python APPROVE WITH FINDINGS; Kubernetes APPROVE WITH FINDINGS; Architect ACCEPT WITH FINDINGS;
   Security APPROVE WITH FINDINGS.
 
 **Remaining follow-ups:**
 
-1. Documentation reconciliation (this task: status/test/security-model/ADR corrections).
-2. **M-1** redaction compound-key fix — in progress (2026-12-28).
-3. Code weakness backlog **W1–W7**: W1 no stuck-`running` execution reaper; W2 non-atomic approval
+1. **M-1** redaction compound-key fix — in progress (from 2026-12-28).
+2. Code weakness backlog **W1–W7**: W1 no stuck-`running` execution reaper; W2 non-atomic approval
    decision write; W3 external I/O inside transactions; W4 no incident state machine; W5 no evidence
    recency re-check at execution; W6 O(n) audit verify; W7 self-approval is username-equality only.
-4. Pre-production requirements **L-1** (rate limiting), **L-4** (SQLite-in-kind audit limitation),
+3. Pre-production requirements **L-1** (rate limiting), **L-4** (SQLite-in-kind audit limitation),
    **L-8** (CI scope gaps).
-5. `docs/THREAT_MODEL.md` remains an open deliverable (explicitly deferred; threat content lives in
+4. `docs/THREAT_MODEL.md` remains an open deliverable (explicitly deferred; threat content lives in
    `docs/SECURITY_MODEL.md` "Threat summary").
 
 ## Historical record (superseded 2026-12-28)

@@ -1,0 +1,14 @@
+# Local-only Grafana dashboard provisioning for the Agentic SRE monitoring stack.
+apiVersion: 1
+
+providers:
+  - name: agentic-sre
+    orgId: 1
+    folder: Agentic SRE
+    type: file
+    disableDeletion: true
+    editable: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

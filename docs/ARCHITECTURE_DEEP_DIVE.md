@@ -321,18 +321,24 @@ owned by [`API_REFERENCE.md`](API_REFERENCE.md) and are intentionally not duplic
 - `LLMProvider` is a `Protocol` with `name`, `model` and `complete(messages: list[dict[str,str]]) -> str`.
   Implementations:
   - `OllamaProvider` — POSTs `{base_url}/api/chat` with `stream: False`, `format: "json"`, bounded
-    by `llm_timeout_seconds` (default 20 s) and `llm_max_retries` (default 1). Typed errors:
-    `ProviderTimeoutError` (httpx timeout), `ProviderUnavailableError` (connection error/5xx,
-    retried), `ProviderError` (4xx or malformed envelope, not retried).
+    by `llm_timeout_seconds` (default 20 s) and `llm_max_retries` (default 1). Optional
+    `options: {"num_thread": N}` from `ollama_num_threads` (`AGENTIC_SRE_OLLAMA_NUM_THREADS`,
+    `None` by default) controls CPU threading; Compose sets `2` for the 2-CPU quota.
+    Typed errors: `ProviderTimeoutError` (httpx timeout), `ProviderUnavailableError` (connection
+    error/5xx, retried), `ProviderError` (4xx or malformed envelope, not retried).
   - `FakeProvider` — deterministic, used by tests, the demo harness and the kind API deployment
     (`AGENTIC_SRE_LLM_PROVIDER=fake` in `infrastructure/kubernetes/base/api.yaml`). Modes: `valid`,
     `unavailable`, `timeout`, `invalid_json`, `invalid_schema`, `bad_citation`, `injection_attempt`.
   - `build_provider(name, settings)` maps `fake`→FakeProvider, `none`→FakeProvider(unavailable),
     `ollama`→OllamaProvider; unknown names raise. It never silently falls back to a remote service.
-- **No local Ollama binary exists in this environment** (README "Safety boundary": *"No local Ollama
-  daemon is available; Ollama unavailability/fallback is tested, success paths use the deterministic
-  fake provider"*). Therefore the **deterministic fallback is the verified path**; Ollama success is
-  covered only by mocked-HTTP unit tests (`tests/unit/test_llm.py::test_ollama_provider_*`).
+- **No host Ollama binary is installed**; Ollama is available only through the optional Compose
+  `ollama` profile (`ollama/ollama:latest` on `127.0.0.1:11434`, model `llama3.2:1b`). When the
+  profile is not running, the deterministic fallback is the verified path, covered by mocked-HTTP
+  unit tests (`tests/unit/test_llm.py::test_ollama_provider_*`) and negative demo scenarios.
+  **(observed 2026-12-29)** with the profile running, live host-API and Compose-API investigations
+  completed with `provider: "ollama"`, `success: true`, confidence `0.9`, valid citations and
+  latencies 87.36 s / 49.30 s on CPU-only Docker Desktop (Compose sets 300 s timeout, 0 retries,
+  `num_thread=2`). The 20 s/1-retry defaults remain unchanged for fast/mocked providers.
 
 ### Prompt construction and evidence neutralization (`llm/investigation.py`)
 
@@ -578,6 +584,27 @@ A dependency-free, thread-safe in-process registry rendering the Prometheus text
 | `agentic_sre_recovery_verifications_total` | counter | `verify_recovery` (status) |
 | `agentic_sre_audit_chain_valid` | gauge | `verify_audit` / dashboard overview |
 
+**Local consumer (added 2026-12-29):** the optional Compose `monitoring` profile runs a full
+local stack that consumes this endpoint — Prometheus (`127.0.0.1:9090`), Grafana
+(`127.0.0.1:3000`), Alertmanager (`127.0.0.1:9093`), node exporter (`127.0.0.1:9100`) and
+Postgres/Redis exporters reached over the Compose network.
+`infrastructure/monitoring/prometheus.yml` defines five jobs — `agentic-sre-api` →
+`api:8000/metrics` with the local dev bearer token (`infrastructure/monitoring/metrics-token`),
+plus the four local components — with a 15 s interval, 7 d retention, `rule_files` and alert
+shipping to `alertmanager:9093`, and has **no** remote_write/remote_read/federation.
+`rules.yml` holds six rules (API target down, 5xx rate, audit chain invalid, monitoring target
+down, Redis down, node memory available); `alertmanager.yml` routes every alert to a
+`local-null` receiver with **no integrations**, so alerts are visible in the Alertmanager UI/API
+but no notification leaves this machine. Grafana is provisioned with a `Prometheus` datasource
+and two dashboards (`Agentic SRE — Local overview`, `Agentic SRE — Infrastructure & alerts`).
+Observed 2026-12-29: all 5 targets `health=up`, all 6 rules loaded, `redis_up`/`pg_up` and
+node-memory samples present, `agentic_sre_http_requests_total` returned series with
+`method`/`path`/`status` labels, and an end-to-end exercise fired `AgenticSREApiTargetDown`
+(pending → firing) into Alertmanager and resolved it after the API restarted. The
+`src/agentic_sre/integrations/prometheus/`
+package remains an empty placeholder — this stack is an external consumer of the app's metrics, not
+a new code integration.
+
 ## Structured logging and correlation IDs (`core/logging.py`, `api/middleware.py`)
 
 - `configure_logging(level, json_logs=…)` wires structlog + stdlib logging into one pipeline:
@@ -631,8 +658,10 @@ below was re-verified by repository-wide grep on 2026-12-28:
 - **Rate limiting** — no `rate_limit` in `src/`; API rate limiting remains a pre-production
   requirement (L-1).
 - **NetworkPolicy, TLS termination and OIDC** — no NetworkPolicy manifest exists under
-  `infrastructure/` (only `namespace.yaml`, `rbac.yaml`, `api.yaml`, `demo/workloads.yaml`);
-  development bearer tokens are used instead of OIDC.
+  `infrastructure/` (base manifests `namespace.yaml`, `rbac.yaml`, `api.yaml`, `demo/workloads.yaml`,
+  plus the Helm chart that packages the same resources, local-only Terraform for the two kind
+  namespaces, and a read-only local Ansible readiness playbook); development bearer tokens are used
+  instead of OIDC.
 - **Incident state machine** — statuses are assigned directly in `workflow/service.py`; there is no
   transition table or guard, and the `src/agentic_sre/domain/` package that `ARCHITECTURE.md`
   reserves for shared typed records and state machines is **empty** (placeholder `__init__.py`
@@ -649,12 +678,12 @@ below was re-verified by repository-wide grep on 2026-12-28:
 | Policy preconditions/fail-closed/plan hash | `tests/policy/test_policy.py` (55 cases) |
 | Executor scope/UID drift/retries/timeouts/rollback | `tests/execution/test_executor.py` (27) |
 | Full API lifecycle, approvals, tampering, redaction, dashboard | `tests/api/test_workflow_api.py` (26) |
-| LLM prompt/validation/fallback/Ollama HTTP behavior | `tests/unit/test_llm.py` (22) |
+| LLM prompt/validation/fallback/Ollama HTTP behavior | `tests/unit/test_llm.py` (23) |
 | Auth/RBAC/dev-token policy/correlation IDs | `tests/api/test_auth.py` (22) |
 | Identity loading, prompt-injection detection/neutralization | `tests/unit/test_security.py` (20) |
 | Recovery classification and the five checks | `tests/recovery/test_recovery.py` (20) |
-| Manifests, RBAC, Compose, Dockerfile hardening | `tests/integration/test_manifests.py` (9) |
-| Settings validation/defaults | `tests/unit/test_config.py` (8) |
+| Manifests, RBAC, Compose profiles, Helm/Terraform/Ansible/Jenkins, Prometheus+Grafana+Alertmanager/exporters | `tests/integration/test_manifests.py` (16) |
+| Settings validation/defaults (incl. `ollama_num_threads`) | `tests/unit/test_config.py` (9) |
 | Redaction of keys/text/structures | `tests/unit/test_redaction.py` (19) |
 | Health/readiness/docs gating | `tests/api/test_health.py` (6) |
 | Audit chain tamper detection | `tests/unit/test_audit.py` (5) |
@@ -665,9 +694,10 @@ below was re-verified by repository-wide grep on 2026-12-28:
 | Concurrent approval consumption, second approval, namespace scope | `tests/api/test_regressions.py` (3) |
 | Structured logging formats | `tests/unit/test_logging.py` (2) |
 
-Counts are collected test-case counts per file as recorded in
-[`COMPLETION_AUDIT_REPORT.md`](COMPLETION_AUDIT_REPORT.md) (259 total; several files use
-parametrization, so function counts are lower).
+Counts are collected test-case counts per file verified on 2026-12-29 (**268 total** across the
+18 files; several files use parametrization, so function counts are lower). The earlier
+completion-audit breakdown totalled 259 before the Helm/Terraform/Ansible/Ollama/Jenkins
+additions.
 
 ## Related documents
 

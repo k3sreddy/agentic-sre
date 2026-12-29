@@ -1,0 +1,47 @@
+# Jenkins Configuration as Code for the local-only Jenkins sandbox.
+# The admin password is injected at container start; bind the port to loopback.
+jenkins:
+  systemMessage: "Agentic SRE local Jenkins sandbox — local-only pipeline execution"
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: "http://127.0.0.1:8088/"
+  globalLibraries:
+    libraries:
+      - name: "agentic-sre-shared-library"
+        defaultVersion: "main"
+        allowVersionOverride: true
+        includeInChangesets: false
+        retriever:
+          modernSCM:
+            scm:
+              git:
+                remote: "file:///opt/shared-library"
+jobs:
+  - script: |
+      pipelineJob('agentic-sre-pipeline') {
+        description('Executes the repository Jenkinsfile against the local checkout (local-only).')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('file:///source')
+                }
+                branch('main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }

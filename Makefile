@@ -4,10 +4,10 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install format lint typecheck test check run up down logs
+.PHONY: help install format lint typecheck test check run up down logs helm-lint terraform-check ansible-check ollama-up jenkins-up monitoring-up
 
 help: ## Show available targets
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "%-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 install: ## Create the local virtualenv and install locked dependencies
 	$(POETRY) env use $(PYTHON)
@@ -40,3 +40,22 @@ down: ## Stop Docker Compose services
 
 logs: ## Follow API container logs
 	$(COMPOSE) logs -f api
+
+helm-lint: ## Lint and render the local Helm chart
+	helm lint --strict infrastructure/helm/agentic-sre
+	helm template agentic-sre infrastructure/helm/agentic-sre >/dev/null
+
+terraform-check: ## Check Terraform formatting and validate (after terraform init)
+	cd infrastructure/terraform && terraform fmt -check -recursive && terraform validate
+
+ansible-check: ## Run the local-only readiness verification playbook
+	cd automation/ansible && ansible-playbook -i inventory/hosts.ini site.yml
+
+ollama-up: ## Start the optional local Ollama server (compose profile: ollama)
+	$(COMPOSE) --profile ollama up -d ollama
+
+jenkins-up: ## Build and start the local Jenkins sandbox (compose profile: jenkins)
+	$(COMPOSE) --profile jenkins up --build -d jenkins
+
+monitoring-up: ## Start the optional local Prometheus + Grafana stack (compose profile: monitoring)
+	$(COMPOSE) --profile monitoring up -d

@@ -366,20 +366,26 @@ make typecheck   # mypy src
 make test        # pytest (coverage gate --cov-fail-under=90)
 make check       # lint + typecheck + test
 
-# Full suite including kind E2E and PostgreSQL migration/trigger tests (OBSERVED 2026-12-28:
-# 259 passed, coverage 92.69%)
+# Full suite including kind E2E and PostgreSQL migration/trigger tests (OBSERVED 2026-12-29:
+# 268 passed, coverage 92.65%; one earlier run hit a transient crash-demo E2E timing failure
+# and passed on isolated rerun and full rerun)
 AGENTIC_SRE_RUN_KIND_E2E=1 \
 AGENTIC_SRE_TEST_POSTGRES_URL="postgresql+psycopg://agentic_sre:agentic_sre_local_dev@127.0.0.1:55432/agentic_sre_test" \
 .venv/bin/python -m pytest -q
 
-# Static Jenkinsfile validation only — no Jenkins server exists locally (OBSERVED limitation)
+# Static Jenkinsfile validation (still part of the gates)
 .venv/bin/python scripts/validate_jenkinsfile.py Jenkinsfile
+
+# Local platform tooling checks (new 2026-12-29; see Procedure 15)
+make helm-lint          # helm lint --strict infrastructure/helm/agentic-sre
+make terraform-check    # terraform fmt -check -recursive + validate (in infrastructure/terraform)
+make ansible-check      # ansible-playbook syntax check
 ```
 
-- **Expected output:** `make check` exits 0; the full suite prints `259 passed` with coverage
-  `92.69%` (OBSERVED (2026-12-28)); `run_kind_demo.sh` reports 13/13 scenarios and writes
-  `docs/demo-results.json` (OBSERVED (2026-12-28)); Jenkinsfile validation prints
-  `Jenkinsfile validation passed: Jenkinsfile` (SCHEMA/CONFIG-DERIVED from
+- **Expected output:** `make check` exits 0; the full suite prints `268 passed` with coverage
+  above 90% (OBSERVED 2026-12-29: `268 passed`, `92.65%`–`92.71%` across runs); `run_kind_demo.sh` reports 13/13
+  scenarios and writes `docs/demo-results.json` (OBSERVED (2026-12-28)); Jenkinsfile validation
+  prints `Jenkinsfile validation passed: Jenkinsfile` (SCHEMA/CONFIG-DERIVED from
   `docs/DEPLOYMENT.md` §3).
 - **Technical explanation:** tests default to coverage gate 90% (`--cov-fail-under=90` in
   `pyproject.toml`); the E2E tests self-skip unless `AGENTIC_SRE_RUN_KIND_E2E=1`. The kind
@@ -498,6 +504,88 @@ kubectl --context kind-agentic-sre -n agentic-sre-system rollout status deployme
    manually. This is outside the safety boundary of routine operations and requires explicit
    human sign-off.
 
+## Procedure 15 — Local platform tooling (Helm, Terraform, Ansible, Ollama, Jenkins, Prometheus/Grafana)
+
+- **Step number:** 15
+- **Objective:** Operate and verify the local-only platform components added on 2026-12-29.
+- **Prerequisites:** Procedures 4–7 for Compose, Procedure 10 for kind. All components are
+  local-only (`kind-agentic-sre`, loopback ports, local state); never point them at other
+  clusters, cloud providers or production.
+- **Exact commands (OBSERVED 2026-12-29):**
+
+```bash
+# Helm chart (14 rendered resources; lint 0 failures)
+helm lint --strict infrastructure/helm/agentic-sre
+helm template agentic-sre infrastructure/helm/agentic-sre >/dev/null
+make helm-lint
+
+# Terraform: local kind namespaces only; state git-ignored; never run destroy
+cd infrastructure/terraform
+terraform init
+terraform fmt -check -recursive
+terraform validate
+terraform plan                 # observed: No changes (namespaces imported/applied earlier)
+cd ../..
+
+# Ansible readiness (read-only, loopback inventory)
+cd automation/ansible
+ansible-playbook -i inventory/hosts.ini site.yml --syntax-check
+ansible-playbook -i inventory/hosts.ini site.yml   # observed: ok=14 changed=0 failed=0
+cd ../..
+
+# Ollama optional profile (host 127.0.0.1:11434; Compose API reaches http://ollama:11434)
+docker compose --profile ollama up -d ollama
+docker compose exec ollama ollama pull llama3.2:1b
+curl -sS http://127.0.0.1:11434/api/tags
+# Live investigation observed 2026-12-29: success=true, provider=ollama, model=llama3.2:1b,
+# confidence 0.9, valid citations, 87.36 s via host API (8001) and 49.30 s via Compose API (8000)
+docker compose logs --tail 30 ollama
+
+# Local Jenkins sandbox (loopback 127.0.0.1:8088; executes the real Jenkinsfile)
+docker compose --profile jenkins up --build -d jenkins
+# or: make jenkins-up
+# JCasC creates job agentic-sre-pipeline from /source; authenticate as admin
+# with JENKINS_ADMIN_PASSWORD (local Compose default is local-only)
+# Observed build 5: SUCCESS; lint/format, mypy, 245 unit/API tests, 16+2 skipped integration,
+# semgrep 0 findings, gitleaks no leaks, pip-audit clean, image build, trivy image clean,
+# kubeconform 14/14 valid, Jenkinsfile validation passed; optional kind stage skipped by design.
+
+# Local monitoring stack (Prometheus 9090 + Grafana 3000 + Alertmanager 9093 + exporters)
+docker compose --profile monitoring up -d      # or: make monitoring-up
+curl -sS http://127.0.0.1:9090/-/healthy
+curl -sS 'http://127.0.0.1:9090/api/v1/query?query=up'
+curl -sS http://127.0.0.1:9093/api/v2/alerts
+curl -sS http://127.0.0.1:3000/api/health
+# Observed: all 5 targets up (api, alertmanager, node/postgres/redis exporters),
+# 6 rules loaded; stopping the API fired AgenticSREApiTargetDown (pending -> firing)
+# which appeared in Alertmanager and resolved after the API restarted.
+```
+
+- **Expected output:** `helm lint --strict` `1 chart(s) linted, 0 chart(s) failed`; Terraform
+  `Success! The configuration is valid.` and `No changes.`; Ansible `ok=14 changed=0 failed=0`;
+  Ollama `/api/tags` lists `llama3.2:1b`; Jenkins build result `SUCCESS`; Prometheus `up=1` on
+  all 5 jobs with 6 rules loaded, Alertmanager `/api/v2/alerts` reachable (empty when healthy),
+  Grafana `/api/health` `database: ok`.
+- **Technical explanation:** the Ollama profile is CPU-only with a 2-CPU quota, `num_thread=2`,
+  300 s timeout and 0 retries (defaults are untouched for other providers). The Jenkins sandbox
+  runs on the host Docker socket with local shared-library snapshot and `ALLOW_LOCAL_CHECKOUT`
+  because the job checks out `file:///source`; uncommitted working-tree changes are only visible
+  if mounted as a temporary Git snapshot (as done for the 2026-12-29 verification). The
+  monitoring profile scrapes the existing `/metrics` endpoint (read-role protected) with the
+  local dev bearer token plus local Alertmanager/exporter jobs; Alertmanager's default
+  `local-null` receiver holds no integrations, so nothing is notified off-machine, and all
+  TSDB/alert/dashboard state stays in local named volumes. There are no external scrape
+  targets and no remote write/read.
+- **Source/test reference:** `infrastructure/helm/agentic-sre/`, `infrastructure/terraform/`,
+  `automation/ansible/`, `infrastructure/monitoring/` (Prometheus config, alert rules,
+  Alertmanager config, Grafana provisioning and dashboards), `docker-compose.yml` (`ollama`,
+  `jenkins`, `monitoring` profiles), `jenkins/Dockerfile`, `jenkins/casc.yaml`,
+  `tests/integration/test_manifests.py`, `tests/unit/test_llm.py`, `Makefile` (`helm-lint`,
+  `terraform-check`, `ansible-check`, `ollama-up`, `jenkins-up`, `monitoring-up`).
+- **Troubleshooting:** slow/timeout CPU Ollama, Helm namespace ownership, Jenkins local checkout
+  or import errors, Prometheus target `down` → [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)
+  §§19–22.
+
 ---
 
 ## Related limitations (do not treat as incidents)
@@ -507,8 +595,13 @@ These are recorded, accepted limitations — see [`DECISIONS.md`](DECISIONS.md) 
 
 - **L-1** no rate limiting; **L-4** SQLite-in-kind audit limits; **L-8** CI scope gaps —
   none implemented as of 2026-12-28.
-- No local Ollama: investigations fall back deterministically (`error_type:
-  provider_unavailable`, hypothesis = deterministic baseline). This is expected behavior,
-  not a failure — see [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md).
-- No Jenkins server: only static Jenkinsfile validation is possible locally.
-- No `pip-audit` available locally.
+- No host Ollama daemon: investigations fall back deterministically when the optional `ollama`
+  Compose profile is not running (`error_type: provider_unavailable`, hypothesis = deterministic
+  baseline). This is expected behavior, not a failure — see
+  [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) §10. When the profile runs, CPU-only inference is
+  slow (tens of seconds per investigation).
+- The Jenkins controller is a loopback-only local Compose sandbox, not a shared/production CI
+  service; it uses the host Docker socket and a default local admin password. Static
+  Jenkinsfile validation remains part of the gates.
+- Host `kubeconform`, `pip-audit` and `syft` are not installed; `kubeconform` and `pip-audit`
+  run inside the local Jenkins container, `syft` is not installed there either.

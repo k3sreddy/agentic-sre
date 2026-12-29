@@ -127,26 +127,31 @@ class OllamaProvider:
         model: str,
         timeout_seconds: float = 20.0,
         max_retries: int = 1,
+        num_threads: int | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
+        self.num_threads = num_threads
 
     def complete(self, messages: list[dict[str, str]]) -> str:
         """Call Ollama with bounded retries; raise typed provider errors."""
 
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "format": "json",
+        }
+        if self.num_threads is not None:
+            payload["options"] = {"num_thread": self.num_threads}
         last_error: ProviderError | None = None
         for _attempt in range(self.max_retries + 1):
             try:
                 response = httpx.post(
                     f"{self.base_url}/api/chat",
-                    json={
-                        "model": self.model,
-                        "messages": messages,
-                        "stream": False,
-                        "format": "json",
-                    },
+                    json=payload,
                     timeout=self.timeout_seconds,
                 )
             except httpx.TimeoutException as exc:
@@ -191,5 +196,6 @@ def build_provider(provider_name: str, settings: Any) -> LLMProvider:
             model=str(settings.ollama_model),
             timeout_seconds=float(settings.llm_timeout_seconds),
             max_retries=int(settings.llm_max_retries),
+            num_threads=getattr(settings, "ollama_num_threads", None),
         )
     raise ValueError(f"Unknown LLM provider: {provider_name}")

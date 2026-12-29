@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     llm_provider: LLMProviderName = "ollama"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.2:1b"
+    # Optional CPU thread count passed to Ollama's /api/chat options. Matching it to
+    # a container's CPU quota avoids thread oversubscription on local Docker hosts.
+    ollama_num_threads: int | None = Field(default=None, ge=1, le=64)
     llm_timeout_seconds: float = Field(default=20.0, gt=0, le=300)
     llm_max_retries: int = Field(default=1, ge=0, le=5)
 
