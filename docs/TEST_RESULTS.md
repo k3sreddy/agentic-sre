@@ -132,7 +132,7 @@ Stages all passed: checkout, install dependencies, lint/format, type check, unit
 secret scan gitleaks (no leaks), dependency scan pip-audit (no known vulns), image build,
 container scan trivy (clean), manifest validation kubeconform (14/14 valid) + Jenkinsfile
 validation passed, optional kind integration skipped (`RUN_KIND_INTEGRATION=false`).
-Note: `/source` checkout clones committed HEAD `0984000`, so uncommitted new changes are not in
+Note: `/source` checkout clones committed HEAD `a8fe537`, so uncommitted new changes are not in
 a normal job run unless a local snapshot repository is mounted (as done for the verification).
 
 ## Local monitoring stack verification (2026-12-29)
