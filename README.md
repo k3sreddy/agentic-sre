@@ -188,7 +188,10 @@ This creates/uses the isolated kind cluster `agentic-sre` (never `ai-autonomy-de
 synthetic workloads and the local API image, applies the least-privilege RBAC and PVC-backed API
 deployment, checks in-cluster readiness and runs `demonstration.py` (13 scenarios: 1 real
 positive recovery + 12 negative cases). Results are persisted to `docs/demo-results.json`; see
-[`docs/DEMO_AND_E2E.md`](docs/DEMO_AND_E2E.md).
+[`docs/DEMO_AND_E2E.md`](docs/DEMO_AND_E2E.md). A public demonstration package (80 s
+1920×1080 demo video, hero/workflow/recovery screenshots, script, recording notes, security
+review and scene-to-code evidence mapping) is published under
+[`artifacts/public-demo/v1/`](artifacts/public-demo/v1/).
 
 ```bash
 # Full tests including real kind E2E and PostgreSQL migration/trigger test
@@ -355,6 +358,7 @@ docs/             architecture, security, deployment, demo/E2E, review and accep
 - [Phase acceptance record](docs/PHASE_ACCEPTANCE.md)
 - [Deployment and local operations](docs/DEPLOYMENT.md)
 - [Demonstration and E2E verification](docs/DEMO_AND_E2E.md)
+- [Complete user guide — run, URLs, credentials](docs/USER_GUIDE.md)
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security model](docs/SECURITY_MODEL.md)

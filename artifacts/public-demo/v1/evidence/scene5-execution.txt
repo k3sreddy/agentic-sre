@@ -1,0 +1,59 @@
+$ kubectl --context kind-agentic-sre get deploy web -n agentic-sre-demo (BEFORE)
+generation=46 restartedAt=
+web-789b97c6bf-jlb4q   1/1   Running   0     14m
+
+$ curl -X POST http://127.0.0.1:8001/api/v1/executions -H 'Authorization: Bearer <operator-token>' -d '{"plan_id":"plan-ed5aabb03108","approval_id":"apr-5fa33dbef357"}'
+{
+  "execution": {
+    "execution_id": "exec-282ed981f350",
+    "status": "succeeded",
+    "plan_hash": "3fda8b9c997a3e525b31f15c747f82e73099d13b405c509c2237dd893e4f16d7",
+    "idempotency_key": "apr-5fa33dbef357:plan-ed5aabb03108",
+    "duration_ms": 22.0,
+    "result": {
+      "action": "restart_deployment",
+      "namespace": "agentic-sre-demo",
+      "target": "web",
+      "restartedAt": "2026-12-29T03:44:51.933912+00:00",
+      "before": {
+        "uid": "9a25a335-75fc-43b6-b796-02c3ecdadd2e",
+        "generation": 46,
+        "resourceVersion": "103453",
+        "replicas": 1,
+        "observedGeneration": 46,
+        "updatedReplicas": 1,
+        "readyReplicas": 1,
+        "availableReplicas": 1,
+        "images": [
+          "nginxinc/nginx-unprivileged:1.27-alpine"
+        ]
+      },
+      "after": {
+        "uid": "9a25a335-75fc-43b6-b796-02c3ecdadd2e",
+        "generation": 47,
+        "resourceVersion": "104678",
+        "replicas": 1,
+        "observedGeneration": 46,
+        "updatedReplicas": 1,
+        "readyReplicas": 1,
+        "availableReplicas": 1,
+        "images": [
+          "nginxinc/nginx-unprivileged:1.27-alpine"
+        ]
+      }
+    }
+  },
+  "attempts": [
+    {
+      "id": 4,
+      "execution_id": "exec-282ed981f350",
+      "attempt_number": 1,
+      "status": "succeeded",
+      "started_at": "2026-12-29T03:44:51.926527+00:00",
+      "completed_at": "2026-12-29T03:44:51.948468+00:00",
+      "duration_ms": 21.94,
+      "error": null,
+      "output": "{'action': 'restart_deployment', 'namespace': 'agentic-sre-demo', 'target': 'web', 'restartedAt': '2026-12-29T03:44:51.933912+00:00', 'before': {'uid': '9a25a335-75fc-43b6-b796-02c3ecdadd2e', 'generation': 46, 'resourceVersion': '103453', 'replicas': 1, 'observedGeneration': 46, 'updatedReplicas': 1, 'readyReplicas': 1, 'availableReplicas': 1, 'images': ['nginxinc/nginx-unprivileged:1.27-alpine']}, 'after': {'uid': '9a25a335-75fc-43b6-b796-02c3ecdadd2e', 'generation': 47, 'resourceVersion': '104678', 'replicas': 1, 'observedGeneration': 46, 'updatedReplicas': 1, 'readyReplicas': 1, 'availableReplicas': 1, 'images': ['nginxinc/nginx-unprivileged:1.27-alpine']}}"
+    }
+  ]
+}

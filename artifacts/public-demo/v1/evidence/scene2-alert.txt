@@ -1,0 +1,41 @@
+$ kubectl --context kind-agentic-sre get pods -n agentic-sre-demo --no-headers
+crash-demo-dbc487c6d-sljvs   0/1   CrashLoopBackOff   7 (2m10s ago)   13m
+web-789b97c6bf-jlb4q         1/1   Running            0               13m
+
+$ curl -sS -X POST http://127.0.0.1:8001/api/v1/alerts -H 'Authorization: Bearer <operator-token>' -H 'Content-Type: application/json' -d '{...}'
+{
+    "alert": {
+        "id": 10,
+        "uid": "public-demo-crashloop-001",
+        "source": "alertmanager",
+        "status": "firing",
+        "severity": "warning",
+        "summary": "Pod CrashLoopBackOff on deployment web",
+        "description": null,
+        "labels": {
+            "scenario": "crashloopbackoff",
+            "namespace": "agentic-sre-demo",
+            "target": "web",
+            "job": "prometheus-k8s",
+            "secret_token": "[REDACTED]"
+        },
+        "received_at": "2026-12-29T03:43:54.214550+00:00",
+        "resolved_at": null
+    },
+    "incident": {
+        "id": 10,
+        "incident_uid": "inc-7f5544b13573",
+        "alert_uid": "public-demo-crashloop-001",
+        "title": "Pod CrashLoopBackOff on deployment web",
+        "description": null,
+        "severity": "warning",
+        "status": "open",
+        "scenario": "crashloopbackoff",
+        "namespace": "agentic-sre-demo",
+        "target_name": "web",
+        "created_at": "2026-12-29T03:43:54.214550+00:00",
+        "updated_at": "2026-12-29T03:43:54.214550+00:00",
+        "resolved_at": null
+    },
+    "duplicate": false
+}

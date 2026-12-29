@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-28T17:18:21.475806+00:00",
+  "generated_at": "2026-12-29T03:48:58.407500+00:00",
   "context": "kind-agentic-sre",
   "namespace": "agentic-sre-demo",
   "summary": {
@@ -22,23 +22,23 @@
         "investigation_success": true,
         "investigation_provider": "fake",
         "policy_outcome": "requires_approval",
-        "plan_id": "plan-87d74d7becb7",
+        "plan_id": "plan-ddefa6735a38",
         "plan_action": "restart_deployment",
-        "plan_hash": "62359b20e26bd2b635490e4c7945f3a722dbcd59b4f286c96b3e76ea5bf5308c",
-        "approval_id": "apr-6754e3f493be",
-        "execution_id": "exec-ce709cd91e70",
+        "plan_hash": "81b350d54a047998b83707d374cce754f8c20e415681468db72e7b20abe4227e",
+        "approval_id": "apr-905e9930bc1e",
+        "execution_id": "exec-09e093bb0c00",
         "execution_status": "succeeded",
         "attempt_count": 1,
         "rollout_snapshot": {
           "desired": 1,
-          "generation": 37,
-          "observedGeneration": 37,
+          "generation": 48,
+          "observedGeneration": 48,
           "updatedReplicas": 1,
           "availableReplicas": 1,
           "readyReplicas": 1,
           "readyPods": 1
         },
-        "verification_id": "ver-3f0883ac0898",
+        "verification_id": "ver-c685e4842b94",
         "verification_status": "recovered",
         "checks": {
           "deployment_rollout": "recovered",
@@ -62,7 +62,7 @@
           "recovery_verifications": 1,
           "audit_events": 10
         },
-        "duration_seconds": 3.0
+        "duration_seconds": 2.85
       },
       "error": null
     },
@@ -77,7 +77,7 @@
         "policy_outcome": "requires_approval",
         "plan_created": true,
         "audit_valid": true,
-        "duration_seconds": 0.09
+        "duration_seconds": 0.08
       },
       "error": null
     },
@@ -98,7 +98,7 @@
           "hypothesis_retained": true,
           "policy_outcome": "requires_approval"
         },
-        "duration_seconds": 0.11
+        "duration_seconds": 0.1
       },
       "error": null
     },
@@ -111,7 +111,7 @@
         "error_type": "invalid_evidence_reference",
         "observed_citations": [],
         "policy_outcome": "requires_approval",
-        "duration_seconds": 0.06
+        "duration_seconds": 0.05
       },
       "error": null
     },
@@ -126,7 +126,7 @@
         "plan_created": false,
         "incident_status": "escalated",
         "audit_valid": true,
-        "duration_seconds": 0.07
+        "duration_seconds": 0.05
       },
       "error": null
     },
@@ -139,7 +139,7 @@
         "execution_http_status": 403,
         "error_code": "approval_not_approved",
         "execution_persisted": 0,
-        "duration_seconds": 0.08
+        "duration_seconds": 0.05
       },
       "error": null
     },
@@ -151,7 +151,7 @@
         "error_code": "approval_expired",
         "http_status": 409,
         "execution_persisted": 0,
-        "duration_seconds": 0.08
+        "duration_seconds": 0.06
       },
       "error": null
     },
@@ -164,7 +164,7 @@
         "http_status": 409,
         "execution_persisted": 0,
         "audit_valid": true,
-        "duration_seconds": 0.08
+        "duration_seconds": 0.06
       },
       "error": null
     },
@@ -177,7 +177,7 @@
         "replay_code": "approval_already_used",
         "duplicate_key_code": "duplicate_execution",
         "persisted_executions": 1,
-        "duration_seconds": 0.12
+        "duration_seconds": 0.1
       },
       "error": null
     },
@@ -194,7 +194,7 @@
         "execution_error": "simulated Kubernetes API outage",
         "attempts": 1,
         "audit_valid": true,
-        "duration_seconds": 0.09
+        "duration_seconds": 0.06
       },
       "error": null
     },
@@ -205,9 +205,9 @@
       "details": {
         "execution_status": "timeout",
         "execution_error": "execution timeout exceeded",
-        "duration_ms": 205.13,
+        "duration_ms": 201.8,
         "audit_valid": true,
-        "duration_seconds": 0.29
+        "duration_seconds": 0.27
       },
       "error": null
     },
@@ -216,7 +216,7 @@
       "kind": "negative",
       "passed": true,
       "details": {
-        "verification_id": "ver-4ceb4641b33c",
+        "verification_id": "ver-43efbcc1df9a",
         "overall_status": "not_recovered",
         "checks": {
           "deployment_rollout": "not_recovered",
@@ -227,7 +227,7 @@
         },
         "incident_status": "not_recovered",
         "execution_status": "succeeded",
-        "duration_seconds": 0.22
+        "duration_seconds": 0.19
       },
       "error": null
     },
@@ -245,7 +245,7 @@
           "service_availability": "verification_failed",
           "pvc_capacity": "verification_failed"
         },
-        "duration_seconds": 0.11
+        "duration_seconds": 0.1
       },
       "error": null
     }

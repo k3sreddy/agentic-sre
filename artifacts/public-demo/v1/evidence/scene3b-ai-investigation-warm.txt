@@ -1,0 +1,24 @@
+$ curl -X POST http://127.0.0.1:8001/api/v1/incidents/11/investigate   # Ollama llama3.2:1b UP, 300s local budget
+{
+  "status": "completed",
+  "provider": "ollama",
+  "model_name": "llama3.2:1b",
+  "hypothesis": "Alert 'Pod CrashLoopBackOff on deployment web' severity=warning scenario=crashloopbackoff",
+  "findings": "{\"summary\":\"Alert 'Pod CrashLoopBackOff on deployment web' severity=warning scenario=crashloopbackoff\",\"confidence\":0.9,\"observations\":[\"Pod CrashLoopBackOff on deployment web\",\"replicas=1 ready=1 available=1 updated=1\"],\"cited_evidence_ids\":[\"ev-2c8444e75fac\",\"ev-5a4275ec5f6b\",\"ev-6d1e86c66ef0\"],\"alternative_explanations\":[\"Pod CrashLoopBackOff on deployment web\",\"replicas=1 ready=1 available=1 updated=1\"]}",
+  "evidence_ids": [
+    "ev-2c8444e75fac",
+    "ev-5a4275ec5f6b",
+    "ev-6d1e86c66ef0"
+  ],
+  "cited_evidence_ids": [
+    "ev-2c8444e75fac",
+    "ev-5a4275ec5f6b",
+    "ev-6d1e86c66ef0"
+  ],
+  "confidence": 0.9,
+  "success": true,
+  "error_type": null,
+  "latency_seconds": 12.529223042074591,
+  "prompt_injection_detected": false
+}
+wall-clock seconds: 12

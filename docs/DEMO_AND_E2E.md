@@ -5,6 +5,26 @@
 **Result:** 13/13 scenarios passed (`summary: {total: 13, passed: 13, failed: 0}`, generated
 2026-12-28T03:52:54Z, context `kind-agentic-sre`)
 
+## Public demonstration assets (2026-12-29)
+
+Public-facing LinkedIn assets live in `artifacts/public-demo/v1/`:
+
+| File | Contents |
+|---|---|
+| `agentic-sre-v1-linkedin-demo.mp4` | 80 s, 1920×1080, 30 fps H.264, no audio — 8 scenes covering detection → incident → evidence → AI → policy → approval → remediation → recovery → audit |
+| `agentic-sre-v1-linkedin-hero.png` | Title/message hero embedding a real `/dashboard` screenshot |
+| `agentic-sre-v1-incident-workflow.png` | Workflow diagram restricted to implemented stages |
+| `agentic-sre-v1-recovery-verification.png` | Frame of the actual `verify-recovery` output |
+| `demo-script.md` · `recording-notes.md` | Scene-by-scene script with narration; commands executed, pipeline and limitations |
+| `public-disclosure-security-review.md` | Redaction scan results and accepted identifiers |
+| `evidence-mapping.md` | Scene → code → captured evidence → test coverage |
+| `evidence/` | Redacted verbatim transcripts of every command shown |
+
+The recording was produced from a live 2026-12-29 run (host API on `127.0.0.1:8001` against
+`kind-agentic-sre`, Compose stack, Ollama `llama3.2:1b`); the full 13-scenario suite was
+re-executed in the same session (`scripts/run_kind_demo.sh`, exit 0, 13/13).
+
+
 ## Running the demonstration
 
 ```bash
