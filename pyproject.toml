@@ -4,7 +4,7 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "agentic-sre"
-version = "0.1.0"
+version = "1.0.0"
 description = "Agentic SRE – autonomous Kubernetes investigation and controlled remediation platform"
 readme = "README.md"
 requires-python = ">=3.12,<3.16"

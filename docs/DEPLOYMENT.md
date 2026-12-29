@@ -30,7 +30,7 @@ Observed on 2026-12-27 after a clean image rebuild:
 - Migration log on first startup: `applied: 0001_initial, 0002_audit_append_only`.
   On subsequent startups: `applied: none (up to date)`.
 - Readiness returned:
-  `{"status":"ok","service":"agentic-sre-api","version":"0.1.0","checks":{"application":"ok","database":"ok","redis":"ok"}}`.
+  `{"status":"ok","service":"agentic-sre-api","version":"1.0.0","checks":{"application":"ok","database":"ok","redis":"ok"}}`.
 - Container safeguards: user `10001:10001`, read-only root filesystem, all capabilities
   dropped, `no-new-privileges:true`, loopback-only published ports, healthcheck on
   `/health/live`.

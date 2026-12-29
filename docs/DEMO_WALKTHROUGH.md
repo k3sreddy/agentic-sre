@@ -63,8 +63,8 @@ curl -sS http://127.0.0.1:8000/health/ready
 
 🟢 **Observed:**
 ```
-{"status":"ok","service":"agentic-sre-api","version":"0.1.0"}
-{"status":"ok","service":"agentic-sre-api","version":"0.1.0","checks":{"application":"ok","database":"ok","redis":"ok"}}
+{"status":"ok","service":"agentic-sre-api","version":"1.0.0"}
+{"status":"ok","service":"agentic-sre-api","version":"1.0.0","checks":{"application":"ok","database":"ok","redis":"ok"}}
 ```
 
 ### 0.2 Kind cluster and workloads

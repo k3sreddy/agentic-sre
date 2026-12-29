@@ -282,10 +282,10 @@ curl -sS http://127.0.0.1:8000/health/ready
 
 ```text
 # /health/live
-{"status":"ok","service":"agentic-sre-api","version":"0.1.0"}
+{"status":"ok","service":"agentic-sre-api","version":"1.0.0"}
 
 # /health/ready
-{"status":"ok","service":"agentic-sre-api","version":"0.1.0","checks":{"application":"ok","database":"ok","redis":"ok"}}
+{"status":"ok","service":"agentic-sre-api","version":"1.0.0","checks":{"application":"ok","database":"ok","redis":"ok"}}
 ```
 
 - **Technical explanation:** health endpoints are unauthenticated and return no dependency or

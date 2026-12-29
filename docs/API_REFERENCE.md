@@ -1,7 +1,7 @@
 # API Reference — Agentic SRE API
 
 Complete reference for every operation exposed by the running API (FastAPI title
-`Agentic SRE API`, version `0.1.0`).
+`Agentic SRE API`, version `1.0.0`).
 
 **Scope:** all 32 operations across the 29 paths published in the OpenAPI schema
 (`/openapi.json`, interactive docs at `/docs` outside production). The same-origin HTML
@@ -177,13 +177,13 @@ Legend for roles: **read** = viewer/operator/approver/admin; **operate** = opera
 - **Response example for `/health/live` — observed 2026-12-28:**
 
 ```json
-{"status":"ok","service":"agentic-sre-api","version":"0.1.0"}
+{"status":"ok","service":"agentic-sre-api","version":"1.0.0"}
 ```
 
 - **Response example for `/health/ready` — observed 2026-12-28:**
 
 ```json
-{"status":"ok","service":"agentic-sre-api","version":"0.1.0","checks":{"application":"ok","database":"ok","redis":"ok"}}
+{"status":"ok","service":"agentic-sre-api","version":"1.0.0","checks":{"application":"ok","database":"ok","redis":"ok"}}
 ```
 
 - **Validation rules:** none. Response model `HealthResponse`/`ReadinessResponse`
